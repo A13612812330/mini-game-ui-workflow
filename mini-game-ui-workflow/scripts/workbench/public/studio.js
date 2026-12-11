@@ -607,13 +607,13 @@ async function submit(owner,run){
       const referenceNote=numberedRefs.length?'\n界面参考图编号与附件顺序的对应关系：'+numberedRefs.join('；')+'。':'';
       const prompt=(cell.prompt??run.settings.prompt)+(run.refine?lassoNote:referenceNote+'\n变体 '+(cell.variation||cell.variant)+(cell.variation>1?'。'+distinctVariant:'。'));
       const response=await api('jobs',{clientJobId:cell.id,projectId:owner.id,baseHash,preview,scope:'concept',designMode:run.refine?'composition-refine':'scoped-edit',followup:run.refineRound>1,style:cell.name.slice(0,180),editScope:run.settings.scope,styleStrength:run.settings.strength,focusMode:run.area?'region':'full',gameTitle:run.settings.title,prompt,editRegions:localRegions(run.settings.editRegions,run.area),protectRegions:localRegions(run.settings.protectRegions,run.area),targets:[],references});
-      const job=await response.json();cell.bridge=job.id;cell.state=job.state;cell.error='';
+      const job=await response.json();cell.bridge=job.id;cell.state=job.state;cell.error='';cell.checked=now();
       await persist(owner);refreshRuns(owner);
     }
   }catch(error){
     if(run.sequential){
       const cell=nextCandidate(run);
-      if(cell&&!cell.result){cell.state='failed';cell.error=error.message;await persist(owner);refreshRuns(owner)}
+      if(cell&&!cell.result){cell.state='failed';cell.error=error.message;cell.checked=now();await persist(owner);refreshRuns(owner)}
     }
     throw error;
   }finally{putting.delete(run)}
@@ -626,7 +626,7 @@ function runActions(owner,run){
   if(retry)actions.append(button('提交／重试',async()=>{run.paused=false;await submit(owner,run)}));
   if(run.cells.some(c=>c.bridge&&!terminal.has(c.state)))actions.append(button('取消',async()=>{
     if(run.sequential){run.paused=true;await persist(owner)}
-    for(const cell of run.cells.filter(c=>c.bridge&&!terminal.has(c.state))){const result=await(await api(`jobs/${cell.bridge}/cancel`,{})).json();cell.state=result.state}
+    for(const cell of run.cells.filter(c=>c.bridge&&!terminal.has(c.state))){const result=await(await api(`jobs/${cell.bridge}/cancel`,{})).json();cell.state=result.state;cell.checked=now()}
     await persist(owner);refreshRuns(owner);
   }));
   return actions;
@@ -653,7 +653,7 @@ async function beginGeneration(){
     }
   }
   owner.runs.unshift(run);await persist(owner);
-  if(owner===project)renderRuns();
+  if(owner===project&&page==='generate'){renderRuns();jumpGenerationNav('generation-results')}
   await submit(owner,run);
 }
 bind('generate-now',async()=>{
@@ -661,6 +661,60 @@ bind('generate-now',async()=>{
   startingGeneration=true;renderGeneration();
   try{await beginGeneration()}finally{startingGeneration=false;if(page==='generate')renderGeneration()}
 });
+function generationProgress(run){
+  const unfinished=run.cells.filter(cell=>!cell.result);
+  const ready=run.cells.length-unfinished.length;
+  const current=unfinished.find(cell=>cell.state==='running')
+    ||unfinished.find(cell=>cell.state==='completed'||cell.state==='queued')||unfinished[0];
+  const state=current?.state||'completed';
+  const running=['draft','queued','running','completed'].includes(state);
+  const labels={draft:'待提交',queued:'排队中',running:'生成中',completed:'收录中',failed:'生成失败',cancelled:'已取消',interrupted:'已中断'};
+  let label=current?labels[state]||state:'已完成';
+  if(current&&current.name)label+=` · ${current.name}`;
+
+  const lastCheck=Math.max(0,...run.cells.map(cell=>cell.checked||0));
+  const clock=current&&running?now():lastCheck;
+  return {
+    ready,state,label,lastCheck,
+    elapsed:clock>=run.created?clock-run.created:null,
+    error:current&&!running?current.error:'',
+  };
+}
+function progressDuration(milliseconds){
+  const seconds=Math.floor(milliseconds/1000);
+  const minutes=Math.floor(seconds/60);
+  return minutes?`${minutes} 分 ${seconds%60} 秒`:`${seconds} 秒`;
+}
+function updateGenerationProgress(section,run){
+  const {ready,state,label,lastCheck,elapsed,error}=generationProgress(run);
+  const count=`${ready} / ${run.cells.length} 张`;
+  const bar=section.querySelector('progress');
+  section.dataset.state=state;
+  section.querySelector('.run-progress-state').textContent=label;
+  section.querySelector('.run-progress-count').textContent=count;
+  bar.max=run.cells.length;bar.value=ready;
+  bar.setAttribute('aria-valuetext',`已完成 ${count}`);
+  section.querySelector('.run-progress-time').textContent=[
+    elapsed===null?'':`耗时 ${progressDuration(elapsed)}`,
+    lastCheck?`检查 ${new Date(lastCheck).toLocaleTimeString('zh-CN',{hour12:false})}`:'',
+  ].filter(Boolean).join(' · ');
+  const details=section.querySelector('.run-progress-error');
+  details.hidden=!error;
+  details.querySelector('p').textContent=error||'';
+}
+function renderGenerationProgress(run){
+  const section=node('div','','run-progress');
+  section.id='run-progress-'+run.id;
+  const summary=node('div','','run-progress-summary');
+  summary.append(node('span','','run-progress-state'),node('span','','run-progress-count'));
+  const bar=node('progress');
+  bar.setAttribute('aria-label','已完成图片数');
+  const error=node('details','','run-progress-error');
+  error.append(node('summary','查看错误'),node('p'));
+  section.append(summary,bar,node('span','','run-progress-time'),error);
+  updateGenerationProgress(section,run);
+  return section;
+}
 function renderRuns(){
   if(!project)return;
   const el=$('runs');
@@ -669,7 +723,6 @@ function renderRuns(){
   const history=project.runs.filter(run=>!run.refine&&!run.inputOnly);
   if(!history.length){el.append(node('p','还没有生图任务。','empty'));return}
   for(const run of history){
-    const ready=run.cells.filter(cell=>cell.result).length;
     const panel=node('article','','card run task-row');
     const status=node('div','','task-status');
     const labels=node('div','','run-task-labels');
@@ -679,7 +732,10 @@ function renderRuns(){
       const tag=node('strong','任务 '+taskLetter(task),'run-task-label');
       tag.dataset.taskTone=taskTone(task);labels.append(tag);
     }
-    status.append(labels,node('span',`${ready}/${run.cells.length} 张 · ${new Date(run.created).toLocaleString()}`,'meta'));
+    status.append(labels);
+    if(run.sample||run.external)status.append(node('span',`${run.cells.filter(cell=>cell.result).length}/${run.cells.length} 张`,'meta'));
+    else status.append(renderGenerationProgress(run));
+    status.append(node('span',new Date(run.created).toLocaleString(),'meta'));
     if(run.main)status.append(node('span',run.main.name,'task-main'));
     status.append(runActions(project,run));panel.append(status);
     const grid=node('div','','run-grid');grid.dataset.gallery=run.id;
@@ -708,7 +764,7 @@ async function pollGeneration(owner){
   try{
     for(const [run,cell] of active){
       const job=await(await api(`jobs/${cell.bridge}`)).json();
-      if(cell.bridge!==job.id)continue;
+      if(cell.bridge!==job.id||cell.state==='cancelled')continue;
       const message=job.events?.at(-1)?.message;
       if(cell.state!==job.state||cell.error!==job.error||cell.message!==message)changed=true;
       cell.state=job.state;cell.error=job.error;cell.message=message;cell.checked=now();
@@ -731,6 +787,12 @@ async function pollGeneration(owner){
     }
     if(active.length)await persist(owner);
     if(changed)refreshRuns(owner);
+    else if(owner===project&&page==='generate'){
+      for(const run of new Set(active.map(([run])=>run))){
+        const section=$('run-progress-'+run.id);
+        if(section)updateGenerationProgress(section,run);
+      }
+    }
     if(owner===project&&page==='canvas'&&!source&&sources().length){await selectSource('');toggleSource(true)}
   }catch(e){if(owner===project||page==='finished')say('生成状态暂时无法同步，将重试。'+e.message)}
   for(const run of owner.runs){

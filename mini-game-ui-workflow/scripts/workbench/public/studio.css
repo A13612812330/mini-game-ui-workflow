@@ -110,6 +110,21 @@ body{padding-left:var(--sidebar-width);min-height:100dvh}
 .run-cell[data-task-tone] .run-preview span:not(.pending){color:var(--task-ink);font-weight:650}
 .task-row{display:grid;grid-template-columns:minmax(106px,170px) minmax(0,1fr);align-items:center;gap:12px;padding:9px 10px}
 .task-status{display:grid;gap:4px;min-width:0;margin:0}
+.run-progress{display:grid;gap:4px;min-width:0;color:#36514b}
+.run-progress-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 6px;font-size:12px}
+.run-progress-state{font-weight:650}
+.run-progress-count{color:#415650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.run-progress progress{display:block;appearance:none;width:100%;min-width:0;height:7px;border:0;border-radius:999px;background:#e3ebe7;color:#16735e;overflow:hidden}
+.run-progress progress::-webkit-progress-bar{background:#e3ebe7}
+.run-progress progress::-webkit-progress-value{background:currentColor;border-radius:999px}
+.run-progress progress::-moz-progress-bar{background:currentColor;border-radius:999px}
+.run-progress:is([data-state=failed],[data-state=interrupted]) .run-progress-state,.run-progress-error{color:#a83731}
+.run-progress[data-state=cancelled] .run-progress-state{color:#616c67}
+.run-progress-time{font-size:11px;color:#536762;font-variant-numeric:tabular-nums}
+.run-progress-time:empty{display:none}
+.run-progress-error{font-size:11px;overflow-wrap:anywhere}
+.run-progress-error summary{cursor:pointer}
+.run-progress-error p{margin:3px 0 0;max-height:120px;overflow:auto;white-space:pre-wrap}
 .task-main{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-row .run-grid{padding:2px 1px 6px}
 .task-row .run-cell{flex-basis:108px}
@@ -198,6 +213,7 @@ body{padding-left:var(--sidebar-width);min-height:100dvh}
   .generation-card .generation-references{grid-template-columns:repeat(auto-fill,minmax(95px,1fr))}
   .task-row{grid-template-columns:minmax(0,1fr);gap:4px}
   .task-status{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px}
+  .run-progress{flex:1 0 100%}
   .finished-card{grid-template-columns:74px minmax(0,1fr);gap:9px}
   .finished-preview img{height:96px}
 }
