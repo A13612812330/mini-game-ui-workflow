@@ -1,0 +1,4 @@
+interface:
+  display_name: "小游戏 UI 美术工作流"
+  short_description: "自动搭建 HTML 工作台，批量生图、圈选组合、局部精修并导出分层 PSD"
+  default_prompt: "用 $mini-game-ui-workflow 在当前项目中自动搭建并打开小游戏 UI 美术 HTML 工作台。"

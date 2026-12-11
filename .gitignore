@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.log
+.runtime/
+.codex-runtime/
+ui-workbench/
+mini-game-ui.workflow.json
+inputs/
+outputs/

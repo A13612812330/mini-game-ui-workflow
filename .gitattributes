@@ -1,0 +1,2 @@
+* text=auto eol=lf
+mini-game-ui-workflow/scripts/workbench/public/vendor/* -text whitespace=-blank-at-eol

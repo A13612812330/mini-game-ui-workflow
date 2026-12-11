@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>美术画布 · 独立版</title><link rel="stylesheet" href="/studio.css"></head>
+<body>
+<aside id="project-sidebar" class="sidebar" aria-label="项目导航">
+  <a class="brand" href="/" aria-label="美术画布首页"><span class="brand-mark" aria-hidden="true">◫</span><span>美术画布</span></a>
+  <button id="finished-nav" data-step="finished">成品管理</button>
+  <div class="sidebar-header"><h2>项目</h2><button id="new-project" class="new-project">＋ 新建</button></div>
+  <div id="project-list" class="project-list"></div>
+  <div class="sidebar-footer">
+    <input id="restore" type="file" accept=".json" hidden>
+    <button id="restore-trigger">恢复备份</button>
+    <button id="open-project-trash">回收站</button>
+    <button id="sync-workflow-session" hidden>同步清单结果</button>
+  </div>
+</aside>
+<header class="top">
+  <div class="current-project"><button id="toggle-sidebar" aria-controls="project-sidebar" aria-expanded="false" aria-label="打开项目导航">☰</button><span id="project-title"></span></div>
+  <nav aria-label="工作流程"><button data-step="generate" aria-current="step">生图</button><button data-step="canvas">画布</button></nav>
+</header>
+<main>
+<section id="generate" class="step" hidden>
+  <div class="page-head"><div><h1>生图</h1><p id="generation-source"></p></div><div class="button-row generation-page-actions"><button id="add-generation-task">＋ 添加生图任务</button><button id="go-canvas">沿用主图进入画布 →</button></div></div>
+  <nav id="generation-nav" class="workspace-nav" aria-label="生图任务导航">
+    <div id="generation-task-nav" class="button-row"></div>
+    <button id="generation-results-nav" aria-controls="generation-results">生成结果</button>
+  </nav>
+  <article id="generation-task-0" class="card generation-card simple-generation" data-task-tone="0">
+    <div id="first-task-heading" class="section-head"><h2 class="generation-task-label">任务 A</h2></div>
+    <div class="generation-inputs">
+      <div class="generation-main"><div class="section-head"><h2>主图 <small>必选</small></h2><label class="button">选择主图<input type="file" id="import-base" accept=".psd,image/png,image/jpeg,image/webp" hidden></label></div><div id="base-preview" class="base-preview"></div><p id="base-info" class="meta"></p></div>
+      <div class="generation-brief">
+        <label class="prompt-label">提示词<textarea id="prompt" rows="6" placeholder="写要调整的内容、风格和需要保留的元素。"></textarea></label>
+        <div class="button-row generation-count"><label>输出数量<input id="output-count" type="number" min="1" max="32" value="1"></label></div>
+      </div>
+    </div>
+    <div class="generation-reference-section"><div class="section-head"><div><h2>参考图</h2><p class="meta" id="reference-summary"></p></div><label class="button">添加参考图<input id="generation-reference-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label></div><div id="generation-references" class="generation-references"></div></div>
+  </article>
+  <div id="generation-tasks"></div>
+  <div class="button-row generation-bar"><button id="generate-now" class="primary push-right">开始生图</button></div>
+  <section id="generation-results" aria-labelledby="generation-results-heading">
+    <div class="section-head"><h2 id="generation-results-heading">生成结果</h2></div>
+    <div id="runs" class="runs"></div>
+  </section>
+</section>
+<section id="canvas" class="step canvas-step" hidden>
+  <nav id="canvas-nav" class="workspace-nav" aria-label="画布流程导航">
+    <button data-task-tone="0" aria-controls="composition-stage" aria-current="location">组合画布</button>
+    <button data-task-tone="1" aria-controls="refine-stage" title="先在组合画布点击完成" disabled>精修画布</button>
+    <button data-task-tone="2" aria-controls="canvas-gallery-section" title="先在组合画布点击完成" disabled>成品展示</button>
+  </nav>
+  <div id="composition-stage" class="canvas-layout canvas-stage" data-task-tone="0" aria-label="组合画布">
+    <article class="card editor">
+      <header class="editor-bar">
+        <div class="editor-tools button-row" aria-label="画布工具">
+          <div class="tool-group"><button id="undo" title="Ctrl / Cmd + Z">撤销</button><button id="redo" title="Ctrl / Cmd + Shift + Z">重做</button></div>
+          <div class="tool-group zoom-controls"><button id="zoom-out" aria-label="缩小画布">−</button><select id="canvas-zoom" aria-label="画布缩放"><option value="fit">适应窗口</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option><option value="4">400%</option><option value="custom" hidden>缩放</option></select><button id="zoom-in" aria-label="放大画布">＋</button></div>
+        </div>
+        <div class="editor-actions button-row">
+          <details id="versions"><summary>版本</summary><div class="versions-menu"><button id="save-version">保存当前版本</button><div id="version-list"></div></div></details>
+          <button id="focus-mode" aria-pressed="false" title="隐藏右侧面板，扩大画布">专注</button>
+        </div>
+      </header>
+      <div class="editor-surface">
+        <div class="canvas-mode-tools" aria-label="画布操作模式"><button id="tool-select" aria-pressed="true" title="选择与编辑 (V)"><span aria-hidden="true">↖</span><span>选择</span></button><button id="tool-pan" aria-pressed="false" title="平移 (H)，或按住空格拖动"><span aria-hidden="true">✥</span><span>平移</span></button></div>
+        <div id="canvas-viewport" class="canvas-viewport"><div id="canvas-wrap"><canvas id="workspace" aria-label="组合画布"></canvas><div id="selection-box" hidden><button class="handle nw" data-resize="nw" aria-label="从左上角缩放"></button><button class="handle ne" data-resize="ne" aria-label="从右上角缩放"></button><button class="handle sw" data-resize="sw" aria-label="从左下角缩放"></button><button class="handle se" data-resize="se" aria-label="从右下角缩放"></button></div></div><div id="canvas-empty" class="canvas-empty"><strong>先导入一张底板</strong><button id="canvas-import-base">前往生图选择主图</button></div></div>
+      </div>
+      <footer class="canvas-meta"><span id="canvas-info"></span><span id="zoom-readout"></span><details class="shortcut-menu"><summary>快捷键</summary><p>V 选择 · H 平移 · 空格拖动<br>Ctrl / Cmd + 滚轮缩放<br>方向键 1px · Shift + 方向键 10px<br>Ctrl / Cmd + D 复制图层 · Delete 删除</p></details></footer>
+    </article>
+    <div class="canvas-side">
+    <section id="outputs" class="card output-card" aria-labelledby="output-heading">
+      <div class="section-head"><h2 id="output-heading">画布完成</h2><span class="meta" id="output-info"></span></div>
+      <div class="output-actions"><button id="finish-canvas" class="primary">完成，进入精修</button></div>
+    </section>
+    <article class="card tray" id="source-tray"><div class="tray-header"><button id="toggle-source" aria-controls="source-body" aria-expanded="false"><span id="source-chevron" aria-hidden="true">▸</span> 来源图与圈选</button><span id="source-summary" class="meta"></span></div>
+      <div id="source-body" hidden>
+        <div class="source-controls">
+          <div class="source-picker">
+            <select id="source-select" aria-label="选择来源图"></select>
+            <button id="expand-source" title="在大图中圈选">放大圈选</button>
+          </div>
+          <div class="source-toolbars">
+            <div class="source-modes" role="group" aria-label="圈选模式">
+              <button id="rect" aria-pressed="false">矩形</button><button id="lasso" aria-pressed="false">套索</button><button id="source-pan" aria-pressed="false" title="拖动来源图">平移</button>
+            </div>
+            <div class="source-zoom-tools" role="group" aria-label="来源图缩放">
+              <button id="source-zoom-out" aria-label="缩小来源图">−</button><button id="source-zoom" aria-label="适应来源图" title="适应窗口">适应</button><button id="source-zoom-in" aria-label="放大来源图">＋</button>
+            </div>
+          </div>
+        </div>
+        <div id="source-viewport" class="source-viewport" tabindex="0" aria-label="来源图预览，可缩放和平移">
+          <div id="source-wrap"><canvas id="source-image" aria-label="圈选来源图"></canvas><canvas id="source-mark" aria-hidden="true"></canvas></div>
+          <p id="source-empty" class="empty">本项目还没有生图结果。</p>
+        </div>
+        <div class="source-pending button-row"><button id="save-pending" class="primary" hidden></button><button id="clear-pending" hidden>清空待收录</button><button id="export-selection-psd" hidden>导出选区 PSD</button></div>
+      </div>
+    </article>
+    <aside class="card inspector" aria-label="画布面板">
+      <div class="inspector-tabs" role="tablist" aria-label="画布面板"><button id="tab-assets" role="tab" aria-controls="assets-panel" aria-selected="true">素材库 <span id="asset-count"></span></button><button id="tab-layers" role="tab" aria-controls="layers-panel" aria-selected="false">图层 <span id="layer-count"></span></button></div>
+      <section id="assets-panel" class="inspector-panel" role="tabpanel" aria-labelledby="tab-assets">
+        <div class="asset-controls"><input id="asset-query" placeholder="搜索素材" aria-label="搜索素材"><label class="button">导入 PNG<input id="import-asset" type="file" accept="image/png" multiple hidden></label></div>
+        <div id="assets" class="asset-grid"></div>
+        <div id="asset-actions" class="button-row panel-actions" hidden><button id="place" class="primary">放到画布</button><button id="download-asset">下载</button><button id="remove-asset">移除</button></div>
+      </section>
+      <section id="layers-panel" class="inspector-panel" role="tabpanel" aria-labelledby="tab-layers" hidden>
+        <div class="section-head"><h2>叠放顺序</h2><button id="collect-native" hidden>收录 PSD 图层</button></div>
+        <div id="layers" class="layers"></div>
+        <div id="properties" hidden><div class="property-title"><h2>图层属性</h2><span id="layer-label"></span></div><div id="geometry" class="geometry"></div><div class="button-row panel-actions"><button id="layer-up">上移</button><button id="layer-down">下移</button><button id="duplicate-layer">复制</button><button id="remove-layer">删除</button></div></div>
+        <div id="native-actions" class="button-row panel-actions" hidden><button id="replace-layer" class="primary">用所选素材替换</button></div>
+      </section>
+    </aside>
+    </div>
+  </div>
+  <section id="refine-stage" class="canvas-stage" data-task-tone="1" hidden aria-labelledby="refine-heading">
+    <header class="page-head"><h2 id="refine-heading">精修画布</h2><select id="refine-draft" aria-label="选择组合稿"></select></header>
+    <div class="canvas-layout refine-layout">
+      <article class="card editor refine-image">
+        <header class="section-head"><h2 id="refine-input-name">主图</h2><span id="refine-size" class="meta"></span></header>
+        <div id="refine-viewport" tabindex="0" aria-label="精修选区预览">
+          <div id="refine-preview-wrap" class="refine-preview-wrap"><canvas id="refine-preview" aria-label="拖动框选瑕疵"></canvas><div id="refine-marks" aria-hidden="true"></div></div>
+        </div>
+      </article>
+      <aside class="card refine-controls">
+        <p id="refine-intro" class="meta"></p>
+        <label>补充提示词<textarea id="refine-prompt" rows="4"></textarea></label>
+        <div class="prompt-shortcuts refine-shortcuts-panel">
+          <div class="prompt-shortcuts-heading"><span>快捷修补</span><span id="refine-preset-count" class="meta" aria-live="polite" hidden></span></div>
+          <div id="refine-presets" class="button-row" role="group" aria-label="常用修补"></div>
+        </div>
+        <div class="refine-tools button-row" role="group" aria-label="选区工具">
+          <button id="refine-rect" aria-pressed="true" title="矩形 V">矩形</button>
+          <button id="refine-lasso" aria-pressed="false" title="套索 L">套索</button>
+          <button id="refine-pan" aria-pressed="false" title="平移 H 或空格拖动">平移</button>
+        </div>
+        <div class="refine-tools button-row">
+          <select id="refine-zoom" aria-label="选区预览缩放"><option value="1">适应预览</option><option value="2">2 倍</option><option value="4">4 倍</option></select>
+          <button id="refine-undo">撤回上一个框</button><button id="refine-clear">清除选区</button>
+        </div>
+        <p class="meta refine-shortcuts">V 矩形 · L 套索 · H 平移 · Ctrl / Cmd + Z 撤回选区</p>
+        <p id="refine-area-status" class="meta" role="status"></p>
+        <div class="button-row"><button id="refine-original">使用组合稿</button><button id="refine-submit" class="primary">开始精修</button></div>
+      </aside>
+    </div>
+  </section>
+  <section id="canvas-gallery-section" class="canvas-stage" data-task-tone="2" hidden aria-labelledby="canvas-gallery-heading">
+    <h2 id="canvas-gallery-heading" class="refine-gallery-title">成品展示</h2>
+    <div id="refine-gallery" class="refine-gallery"></div>
+  </section>
+</section>
+<section id="finished" class="step" hidden>
+  <div class="page-head"><h1>成品管理</h1><label class="button">导入终版 PNG<input id="import-workflow-final" type="file" accept="image/png" hidden></label></div>
+  <div id="finished-list" class="finished-list"></div>
+</section>
+</main>
+<footer class="app-status" id="status" role="status" aria-live="polite"></footer>
+<dialog id="prompt-shortcut-dialog" aria-labelledby="prompt-shortcut-heading">
+  <form id="prompt-shortcut-form">
+    <div class="section-head"><h2 id="prompt-shortcut-heading"></h2><button type="button" data-close>关闭</button></div>
+    <label id="prompt-shortcut-picker">快捷按钮<select id="prompt-shortcut-select"></select></label>
+    <label>按钮名称<input id="prompt-shortcut-name" maxlength="24" required autofocus></label>
+    <label>提示词<textarea id="prompt-shortcut-text" rows="5" maxlength="12000" required></textarea></label>
+    <div class="button-row"><button type="button" id="delete-prompt-shortcut" class="danger-outline">删除快捷项</button><button type="submit" class="primary push-right">保存快捷项</button></div>
+  </form>
+</dialog>
+<dialog id="project-settings" aria-labelledby="project-settings-heading">
+  <form id="project-settings-form">
+    <div class="section-head"><h2 id="project-settings-heading">项目操作</h2><button type="button" data-close>关闭</button></div>
+    <label>项目名称<input id="project-name" maxlength="100" required autofocus></label>
+    <div class="button-row">
+      <button type="button" id="backup">导出备份</button>
+      <button type="button" id="delete-project" class="danger-outline">移到回收站</button>
+      <button type="submit" class="primary push-right" id="save-project-name">保存名称</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="project-trash" aria-labelledby="project-trash-heading"><div class="section-head"><h2 id="project-trash-heading">项目回收站</h2><button data-close>关闭</button></div><div id="project-trash-list"></div></dialog>
+<dialog id="project-confirm" aria-labelledby="project-confirm-heading" aria-describedby="project-confirm-message"><div class="section-head"><h2 id="project-confirm-heading"></h2></div><p id="project-confirm-message"></p><div class="button-row"><button data-close autofocus>取消</button><button id="project-confirm-submit" class="danger-action"></button></div></dialog>
+<dialog id="source-dialog"><div class="section-head"><h2>放大圈选</h2><button data-close>返回画布</button></div><div id="source-fullscreen"></div></dialog>
+
+<dialog id="finished-delete" aria-labelledby="finished-delete-heading">
+  <div class="section-head"><h2 id="finished-delete-heading">删除这张图片？</h2></div>
+  <p id="finished-delete-name"></p>
+  <p class="meta">可以从对应项目卡片的「已删除」恢复。</p>
+  <div class="button-row"><button data-close autofocus>取消</button><button id="finished-delete-confirm" class="danger-action push-right">删除图片</button></div>
+</dialog>
+<dialog id="extract-dialog"><div class="section-head"><div><h2>选区预览</h2><p id="extract-size" class="meta"></p></div><button data-close>关闭</button></div><canvas id="extract-image"></canvas><div class="fields"><label>名称<input id="extract-name"></label><label>提取方式<select id="extract-mode"><option value="crop">保留选区像素</option><option value="edge">去除相连背景</option></select></label></div><div class="button-row"><span id="extract-meta" class="meta"></span><button id="extract-next" class="push-right">继续圈选</button><button id="extract-save" class="primary">收录</button></div></dialog>
+<dialog id="result-dialog"><div class="section-head"><h2 id="result-name">采集图</h2><button data-close>关闭</button></div><div class="result-zoom-tools button-row" aria-label="预览缩放">
+  <button id="result-zoom-out" aria-label="缩小预览">−</button>
+  <output id="result-zoom-readout" aria-live="polite"></output>
+  <button id="result-zoom-in" aria-label="放大预览">＋</button>
+  <button id="result-zoom-fit">适应窗口</button>
+  <button id="result-zoom-original">原始大小</button>
+</div>
+<div id="result-viewport" tabindex="0" aria-label="图片预览，滚轮缩放，拖动平移"><img id="result-image" alt="生成结果" draggable="false"></div><div class="button-row"><button id="result-before">看生成前</button><button id="result-after">看生成后</button><button id="result-download">下载</button><button id="delete-finished-image" class="danger-outline push-right" hidden>删除图片</button><button id="result-use" class="push-right">作为画布来源</button><button id="result-main" class="primary">设为主图</button></div><div id="parse-controls" class="button-row"><button id="parse-result">解析成 PSD</button><button id="manual-psd-source" hidden>手动圈选分层</button><button id="download-layered" hidden>下载分层 PSD</button><span class="meta" id="parse-status" role="status"></span></div></dialog>
+<script src="/vendor/ag-psd.js"></script><script type="module" src="/studio.js"></script></body></html>
