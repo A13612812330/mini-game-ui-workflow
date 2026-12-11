@@ -758,11 +758,18 @@ function renderRuns(){
   }
 }
 
+const previousRefineAspectError='模型返回的比例与输入不符，未合入结果。可重试，局部精修也可重新框选。';
+const checkedRefineFits=new WeakSet();
+const maxRefineAspectDrift=.06;
+function canRecoverRefine(run,cell){
+  return run.refine&&cell.state==='failed'&&cell.error===previousRefineAspectError&&!checkedRefineFits.has(cell);
+}
 async function pollGeneration(owner){
-  const active=owner.runs.flatMap(run=>run.cells.filter(c=>c.bridge&&!c.result&&(!terminal.has(c.state)||c.state==='completed')).map(cell=>[run,cell]));
+  const active=owner.runs.flatMap(run=>run.cells.filter(c=>c.bridge&&!c.result&&(!terminal.has(c.state)||c.state==='completed'||canRecoverRefine(run,c))).map(cell=>[run,cell]));
   let changed=false;
   try{
     for(const [run,cell] of active){
+      if(canRecoverRefine(run,cell))checkedRefineFits.add(cell);
       const job=await(await api(`jobs/${cell.bridge}`)).json();
       if(cell.bridge!==job.id||cell.state==='cancelled')continue;
       const message=job.events?.at(-1)?.message;
@@ -771,15 +778,19 @@ async function pollGeneration(owner){
       if(job.outputs?.some(o=>o.targetId==='concept')){
         const raw=await(await api(`jobs/${cell.bridge}/images/concept.png`)).blob();
         const original=(await decoded(cell.main?.preview||run.before)).image,returned=await bitmap(raw);
-        const expectedRatio=run.area?run.area.w/run.area.h:original.width/original.height;
-        const ratioDrift=Math.abs(returned.width/returned.height/expectedRatio-1);
-        if(run.refine&&ratioDrift>.03){
+        if(cell.bridge!==job.id||cell.state==='cancelled')continue;
+        const {w,h}=run.area||{w:original.width,h:original.height};
+        const ratio=(returned.width/returned.height)/(w/h);
+        const ratioDrift=Math.max(ratio,1/ratio)-1;
+        if(run.refine&&ratioDrift>maxRefineAspectDrift){
           cell.state='failed';
-          cell.error='模型返回的比例与输入不符，未合入结果。可重试，局部精修也可重新框选。';
+          cell.error=`模型返回的比例与输入不符（输入 ${w} × ${h}，返回 ${returned.width} × ${returned.height}），未合入。可重试或缩小圈选范围。`;
           changed=true;
           continue;
         }
-        cell.result=await png(mergeGenerated(original,returned,run.area,run.settings.editRegions,run.settings.protectRegions,run.refine));
+        const result=await png(mergeGenerated(original,returned,run.area,run.settings.editRegions,run.settings.protectRegions,run.refine));
+        if(cell.bridge!==job.id||cell.state==='cancelled')continue;
+        cell.result=result;
         cell.width=original.width;cell.height=original.height;
         cell.state='completed';
         changed=true;
