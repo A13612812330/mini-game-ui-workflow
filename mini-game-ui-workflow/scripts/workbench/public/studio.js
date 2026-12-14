@@ -242,12 +242,57 @@ async function prepareMain(file){
   const {width,height}=parsed.image;
   return {blob:file,kind:format,name:file.name,preview:await png(parsed.image),width,height,layerCount:leaves(parsed.doc?.children).length};
 }
-bind('import-base',async e=>{
-  const owner=project,file=e.target.files[0];e.target.value='';if(!file)return;
+function transferFiles(transfer){
+  if(!transfer)return [];
+  if(transfer.files.length)return [...transfer.files];
+  return [...transfer.items].filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter(Boolean);
+}
+function bindImageImport(area,input,label,receive,{main=false}={}){
+  area.classList.add('image-import-zone');
+  area.tabIndex=0;area.setAttribute('role','group');area.setAttribute('aria-label',label);
+  area.append(node('p','拖入文件，或点击区域后按 Ctrl / Cmd + V','image-import-hint'));
+  area.addEventListener('click',e=>{
+    if(!e.target.closest('button,label,input,select,textarea,a'))area.focus({preventScroll:true});
+  });
+  const load=guard(async files=>{
+    if(!files.length)return;
+    if(main&&files.length!==1)throw Error('主图每次只能导入一张');
+    if(files.some(file=>!(/^image\/(?:png|jpe?g|webp)$/i.test(file.type)||/\.(?:png|jpe?g|webp)$/i.test(file.name)||(main&&kind(file)==='psd')))){
+      throw Error(main?'请选择 PNG、JPG、WebP 或 PSD':'参考图支持 PNG、JPG 和 WebP');
+    }
+    await receive(files);
+  });
+  input.onchange=()=>{
+    const files=[...input.files];input.value='';return load(files);
+  };
+  area.addEventListener('dragover',e=>{
+    if(!e.dataTransfer?.types.includes('Files'))return;
+    e.preventDefault();e.dataTransfer.dropEffect='copy';area.classList.add('is-drag-over');
+  });
+  area.addEventListener('dragleave',e=>{
+    if(!area.contains(e.relatedTarget))area.classList.remove('is-drag-over');
+  });
+  area.addEventListener('drop',e=>{
+    area.classList.remove('is-drag-over');
+    const files=transferFiles(e.dataTransfer);
+    if(!files.length)return;
+    e.preventDefault();load(files);
+  });
+  area.addEventListener('paste',e=>{
+    if(e.target.closest('input,textarea,[contenteditable]'))return;
+    const files=transferFiles(e.clipboardData);
+    if(!files.length)return;
+    e.preventDefault();load(files);
+  });
+}
+const mainInput=$('import-base');
+bindImageImport(mainInput.closest('.generation-main'),mainInput,'任务 A 主图',async ([file])=>{
+  const owner=project;
   const main=await prepareMain(file);
   if(owner!==project||owner.deletedAt)return;
-  owner.generationMain=main;await persist(owner);renderGeneration();say('已选择本轮生图主图');
-},'onchange');
+  owner.generationMain=main;await persist(owner);
+  if(owner===project&&page==='generate'){renderGeneration();say('已选择本轮生图主图')}
+},{main:true});
 async function continueWithMain(main=generationMain()){
   if(!base){
     if(!main)throw Error('先选择一张主图');
@@ -284,18 +329,24 @@ function referenceCards(container,summary,refs,isSelected,onToggle,onRemove){
     card.append(label,node('strong','参考图'+ref.number,'reference-number'),remove);return card;
   }));
 }
-async function addReferences(e,fromGeneration=false){
-  const owner=project,files=[...e.target.files];e.target.value='';
+async function prepareReferences(files){
+  return Promise.all(files.map(async file=>{
+    const decoded=await bitmap(file);decoded.close?.();
+    return {id:id(),name:file.name,blob:file};
+  }));
+}
+const generationReferenceInput=$('generation-reference-upload');
+bindImageImport(generationReferenceInput.closest('.generation-reference-section'),generationReferenceInput,'任务 A 参考图',async files=>{
+  const owner=project;
+  const prepared=await prepareReferences(files);
+  if(owner.deletedAt)return;
   if(owner.refs.length+files.length>8)throw Error('每个项目最多 8 张风格参考');
-  const prepared=[];
-  for(const file of files){await bitmap(file);prepared.push({id:id(),name:file.name,blob:file})}
   const selected=chosenReferences(owner).map(ref=>ref.id);
   owner.refs.push(...prepared);
   numberReferences(owner.settings,owner.refs);
-  if(fromGeneration||owner.settings.referenceIds!==undefined)owner.settings.referenceIds=[...selected,...prepared.map(ref=>ref.id)];
-  await persist(owner);if(owner===project)render();
-}
-bind('generation-reference-upload',e=>addReferences(e,true),'onchange');
+  owner.settings.referenceIds=[...selected,...prepared.map(ref=>ref.id)];
+  await persist(owner);if(owner===project&&page==='generate')renderReferencePicker();
+});
 function renderReferencePicker(){
   const chosen=new Set(chosenReferences().map(ref=>ref.id));
   if(numberReferences(project.settings,project.refs))persistSoon();
@@ -493,7 +544,6 @@ function renderGenerationTasks(){
     const inputs=node('div','','generation-inputs'),mainColumn=node('div','','generation-main'),mainHead=node('div','','section-head');
     const main=button('选择主图',()=>mainFile.click());
     const mainFile=node('input');mainFile.type='file';mainFile.accept='.psd,image/png,image/jpeg,image/webp';mainFile.hidden=true;
-    mainFile.onchange=guard(async()=>{const file=mainFile.files[0];if(!file)return;task.main=await prepareMain(file);await persist(owner);if(owner===project)renderGenerationTasks()});
     mainHead.append(node('h2','主图'),main,mainFile);
     const preview=node('div','','base-preview'),info=node('p','','meta');
     renderMainPreview(preview,info,task.main||sharedMain);
@@ -501,6 +551,16 @@ function renderGenerationTasks(){
     source.append(node('span',task.main?'独立主图':'共用任务 A 的主图','meta'));
     if(task.main)source.append(button('改回共用主图',()=>{delete task.main;persistSoon();renderGenerationTasks()}));
     mainColumn.append(mainHead,preview,info,source);
+    bindImageImport(mainColumn,mainFile,'任务 '+taskLetter(index+1)+' 主图',async ([file])=>{
+      const prepared=await prepareMain(file);
+      if(owner.deletedAt||!generationTasks(owner).includes(task))return;
+      task.main=prepared;await persist(owner);
+      if(owner===project&&page==='generate'){
+        const focused=mainColumn===document.activeElement;
+        renderGenerationTasks();
+        if(focused)$(card.id)?.querySelector('.generation-main').focus({preventScroll:true});
+      }
+    },{main:true});
     const brief=node('div','','generation-brief'),label=node('label','提示词','prompt-label'),prompt=node('textarea');
     prompt.rows=6;prompt.placeholder=$('prompt').placeholder;prompt.value=task.prompt;prompt.oninput=()=>{task.prompt=prompt.value;persistSoon()};label.append(prompt);
     const countRow=node('div','','button-row generation-count'),countLabel=node('label','输出数量'),count=node('input');
@@ -511,13 +571,6 @@ function renderGenerationTasks(){
     const summary=node('p','','meta'),grid=node('div','','generation-references');
     refsTitle.append(node('h2','参考图'),summary);
     const file=node('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';file.multiple=true;file.hidden=true;
-    file.onchange=guard(async()=>{
-      const selected=[...file.files];if(task.refs.length+selected.length>8)throw Error('每项任务最多 8 张参考图');
-      for(const blob of selected)await decoded(blob);
-      task.refs.push(...selected.map(blob=>({name:blob.name,blob})));numberReferences(task,task.refs);
-      await persist(owner);if(owner===project)renderRefs();
-      file.value='';
-    });
     function renderRefs(){
       referenceCards(grid,summary,task.refs,ref=>ref.enabled!==false,(ref,enabled)=>{
         ref.enabled=enabled;persistSoon();renderRefs();
@@ -526,6 +579,16 @@ function renderGenerationTasks(){
     if(numberReferences(task,task.refs))persistSoon();
     refsHead.append(refsTitle,button('添加参考图',()=>file.click()),file);
     refs.append(refsHead,grid);renderRefs();
+    bindImageImport(refs,file,'任务 '+taskLetter(index+1)+' 参考图',async files=>{
+      const prepared=await prepareReferences(files);
+      if(owner.deletedAt||!generationTasks(owner).includes(task))return;
+      if(task.refs.length+prepared.length>8)throw Error('每项任务最多 8 张参考图');
+      task.refs.push(...prepared);numberReferences(task,task.refs);
+      await persist(owner);
+      if(owner===project&&page==='generate'){
+        if(refs.isConnected)renderRefs();else renderGenerationTasks();
+      }
+    });
     card.append(head,inputs,refs);return card;
   }));
   renderGenerationNav();
@@ -1092,16 +1155,16 @@ function renderRefineReferences(){
     settings.refs=settings.refs.filter(item=>item.id!==ref.id);persistSoon();renderRefineReferences();
   });
 }
-bind('refine-reference-upload',async e=>{
-  const owner=project,settings=refineSettings(owner),files=[...e.target.files];e.target.value='';
-  if(!files.length)return;
+const refineReferenceInput=$('refine-reference-upload');
+bindImageImport(refineReferenceInput.closest('.refine-ref-panel'),refineReferenceInput,'精修参考图',async files=>{
+  const owner=project,settings=refineSettings(owner);
   if(files.some(file=>file.size>16*1024*1024))throw Error('每张精修参考图最多 16 MB');
-  const refs=await Promise.all(files.map(async file=>{await bitmap(file);return {id:id(),name:file.name,blob:file}}));
-  if(owner!==project)return;
+  const refs=await prepareReferences(files);
+  if(owner!==project||owner.deletedAt)return;
   if(settings.refs.length+refs.length>5)throw Error('最多添加 5 张精修参考图');
   settings.refs.push(...refs);numberReferences(settings,settings.refs);
   await persist(owner);if(owner===project)renderRefineReferences();
-},'onchange');
+});
 async function publishFinished(owner,cell,before){
   if(finals(owner).some(item=>item.sourceId===cell.id&&!item.removedAt))return;
   const previous=finals(owner);
