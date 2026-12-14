@@ -56,7 +56,8 @@ body{padding-left:var(--sidebar-width);min-height:100dvh}
 #finished-nav{margin:8px 0 12px;text-align:left;font-weight:650}
 #finished-nav[aria-current=step]{background:var(--soft);color:var(--active);border-color:#a9c8bb}
 .generation-card{padding:18px}
-.generation-page-actions{justify-content:flex-end;flex-wrap:wrap}
+#generate>.page-head{flex-wrap:wrap;gap:8px}
+.generation-page-actions{justify-content:flex-end;flex-wrap:wrap;margin-inline-start:auto}
 .generation-inputs{display:grid;grid-template-columns:minmax(200px,275px) minmax(0,1fr);gap:18px}
 .generation-main,.generation-brief{min-width:0}
 .generation-main h2 small{font-size:11px;font-weight:500;color:var(--muted)}
@@ -72,8 +73,7 @@ body{padding-left:var(--sidebar-width);min-height:100dvh}
 .reference-item{position:relative;min-width:0}
 .reference-number{position:absolute;top:7px;left:7px;max-width:calc(100% - 31px);overflow:hidden;text-overflow:ellipsis;background:#fff;color:var(--ink);border:1px solid var(--work-line);border-radius:5px;padding:1px 4px;font-size:10px;pointer-events:none}
 .reference-remove{position:absolute;top:6px;right:6px;min-height:0;padding:0 4px;line-height:17px;background:#fff}
-.generation-bar{margin:11px 0}
-.generation-bar .primary{min-width:104px}
+.generation-task-actions{justify-content:flex-end}
 .generation-count label{display:flex;align-items:center;gap:7px}
 .generation-count input{width:70px}
 [data-task-tone="0"]{--task-ink:#135944;--task-line:#78aa94;--task-fill:#e5f2eb;--task-surface:#f8fcfa}
@@ -101,7 +101,7 @@ body{padding-left:var(--sidebar-width);min-height:100dvh}
 #canvas-gallery-section .refine-gallery-title{margin:0 0 9px;color:var(--task-ink)}
 #generate .generation-card[data-task-tone]{background:var(--task-surface);border-color:var(--task-line);border-inline-start:4px solid var(--task-line)}
 .generation-task-label,.run-task-label{background:var(--task-fill);color:var(--task-ink);border-radius:5px;padding:4px 8px;font-size:13px;font-weight:650}
-#generation-results{padding:12px;background:#e9eff2;border:1px solid #d3dfe6;border-radius:9px}
+#generation-results{margin-top:12px;padding:12px;background:#e9eff2;border:1px solid #d3dfe6;border-radius:9px}
 #generation-results> .section-head{margin-bottom:9px;color:#304a59}
 #generation-results .empty{margin:0}
 .run-task-labels{display:flex;flex-wrap:wrap;gap:5px}

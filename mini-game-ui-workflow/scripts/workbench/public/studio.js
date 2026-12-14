@@ -474,20 +474,29 @@ bind('add-generation-task',()=>{
   jumpGenerationNav(card.id);card.querySelector('textarea').focus({preventScroll:true});
 });
 function renderGenerationTasks(){
-  const owner=project;
-  $('generation-tasks').replaceChildren(...generationTasks(owner).map((task,index)=>{
+  const owner=project,tasks=generationTasks(owner),sharedMain=generationMain(owner),canSubmit=!localModelOnly&&!startingGeneration;
+  $('generate-task-a').disabled=!sharedMain||!canSubmit;
+  const batch=$('generate-now');
+  batch.hidden=!tasks.length;batch.disabled=!sharedMain||!canSubmit||!tasks.length;
+  batch.title=localModelOnly?'生图使用主机本机入口':'';
+  $('generation-tasks').replaceChildren(...tasks.map((task,index)=>{
     const card=node('section','','card generation-card generation-task'),head=node('div','','section-head');
     card.id='generation-task-'+(index+1);card.dataset.taskTone=taskTone(index+1);
-    head.append(node('h3','任务 '+taskLetter(index+1),'generation-task-label'),button('移除任务',()=>{
+    const actions=node('div','','button-row generation-task-actions');
+    const start=button('开始生图',()=>startGeneration(index+1));
+    start.className='primary';start.disabled=!(task.main||sharedMain)||!canSubmit;
+    start.setAttribute('aria-label','任务 '+taskLetter(index+1)+' 开始生图');
+    actions.append(button('移除任务',()=>{
       owner.generationTasks=generationTasks(owner).filter(item=>item!==task);persistSoon();renderGenerationTasks();
-    }));
+    }),start);
+    head.append(node('h3','任务 '+taskLetter(index+1),'generation-task-label'),actions);
     const inputs=node('div','','generation-inputs'),mainColumn=node('div','','generation-main'),mainHead=node('div','','section-head');
     const main=button('选择主图',()=>mainFile.click());
     const mainFile=node('input');mainFile.type='file';mainFile.accept='.psd,image/png,image/jpeg,image/webp';mainFile.hidden=true;
     mainFile.onchange=guard(async()=>{const file=mainFile.files[0];if(!file)return;task.main=await prepareMain(file);await persist(owner);if(owner===project)renderGenerationTasks()});
     mainHead.append(node('h2','主图'),main,mainFile);
     const preview=node('div','','base-preview'),info=node('p','','meta');
-    renderMainPreview(preview,info,task.main||generationMain(owner));
+    renderMainPreview(preview,info,task.main||sharedMain);
     const source=node('div','','button-row generation-main-source');
     source.append(node('span',task.main?'独立主图':'共用任务 A 的主图','meta'));
     if(task.main)source.append(button('改回共用主图',()=>{delete task.main;persistSoon();renderGenerationTasks()}));
@@ -528,8 +537,6 @@ function renderGeneration(){
   $('go-canvas').disabled=!main&&!base;
   if(document.activeElement!==$('prompt'))$('prompt').value=project.settings.prompt||'';
   if(document.activeElement!==$('output-count'))$('output-count').value=project.settings.count??1;
-  $('generate-now').disabled=!main||localModelOnly||startingGeneration;
-  if(localModelOnly)$('generate-now').title='生图使用主机本机入口';
   renderGenerationTasks();
   renderRuns();
 }
@@ -648,30 +655,39 @@ function refreshRuns(owner){
   if(page==='generate')renderRuns();
   if(page==='canvas'){renderSources();renderRefineGallery()}
 }
-async function beginGeneration(){
-  const owner=project,main=generationMain();
-  if(!main)throw Error('请选择主图后再开始生图');
+async function beginGeneration(selected){
+  const owner=project,main=generationMain(owner);
   const defaultPrompt='沿用主图的布局与文案，在指定参考范围内做界面视觉变体。';
-  const tasks=[{main,prompt:owner.settings.prompt,count:owner.settings.count??1,refs:chosenReferences(owner)},...generationTasks(owner)];
-  if(tasks.some(task=>!Number.isInteger(task.count)||task.count<1||task.count>32))throw Error('每项任务的输出数量须为 1–32 的整数');
+  const tasks=[{main,prompt:owner.settings.prompt,count:owner.settings.count??1,refs:chosenReferences(owner)},...generationTasks(owner)]
+    .map((entry,task)=>({...entry,task,main:entry.main||main}))
+    .filter(entry=>selected===undefined||entry.task===selected);
+  if(!tasks.length)return;
+  for(const entry of tasks){
+    if(!entry.main)throw Error('请为任务 '+taskLetter(entry.task)+' 选择主图');
+    if(!Number.isInteger(entry.count)||entry.count<1||entry.count>32)throw Error('任务 '+taskLetter(entry.task)+' 的输出数量须为 1–32 的整数');
+  }
   const settings={scope:'directed',strength:'balanced',title:'',prompt:defaultPrompt,editRegions:[],protectRegions:[]};
-  const run={id:id(),before:main.preview,main,created:now(),settings,sequential:true,cells:[]};
+  const input=tasks[0].main;
+  const run={id:id(),before:input.preview,main:input,created:now(),settings,sequential:true,cells:[]};
   for(let variation=1;variation<=Math.max(...tasks.map(task=>task.count));variation++){
-    for(const [task,entry] of tasks.entries()){
+    for(const entry of tasks){
       if(variation>entry.count)continue;
+      const {task}=entry;
       const name=taskLetter(task)+variation;
-      run.cells.push({id:id(),name,task,variation,main:entry.main||main,prompt:entry.prompt?.trim()||defaultPrompt,references:entry.refs.filter(ref=>ref.enabled!==false),state:'draft'});
+      run.cells.push({id:id(),name,task,variation,main:entry.main,prompt:entry.prompt?.trim()||defaultPrompt,references:entry.refs.filter(ref=>ref.enabled!==false),state:'draft'});
     }
   }
   owner.runs.unshift(run);await persist(owner);
   if(owner===project&&page==='generate'){renderRuns();jumpGenerationNav('generation-results')}
   await submit(owner,run);
 }
-bind('generate-now',async()=>{
-  if(startingGeneration)return;
+async function startGeneration(selected){
+  if(startingGeneration||localModelOnly)return;
   startingGeneration=true;renderGeneration();
-  try{await beginGeneration()}finally{startingGeneration=false;if(page==='generate')renderGeneration()}
-});
+  try{await beginGeneration(selected)}finally{startingGeneration=false;if(page==='generate')renderGeneration()}
+}
+bind('generate-now',()=>startGeneration());
+bind('generate-task-a',()=>startGeneration(0));
 function generationProgress(run){
   const unfinished=run.cells.filter(cell=>!cell.result);
   const ready=run.cells.length-unfinished.length;

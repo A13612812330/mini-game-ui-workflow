@@ -19,13 +19,13 @@
 </header>
 <main>
 <section id="generate" class="step" hidden>
-  <div class="page-head"><div><h1>生图</h1><p id="generation-source"></p></div><div class="button-row generation-page-actions"><button id="add-generation-task">＋ 添加生图任务</button><button id="go-canvas">沿用主图进入画布 →</button></div></div>
+  <div class="page-head"><div><h1>生图</h1><p id="generation-source"></p></div><div class="button-row generation-page-actions"><button id="add-generation-task">＋ 添加生图任务</button><button id="go-canvas">沿用主图进入画布 →</button><button id="generate-now" class="primary" hidden disabled>全部开始生图</button></div></div>
   <nav id="generation-nav" class="workspace-nav" aria-label="生图任务导航">
     <div id="generation-task-nav" class="button-row"></div>
     <button id="generation-results-nav" aria-controls="generation-results">生成结果</button>
   </nav>
   <article id="generation-task-0" class="card generation-card simple-generation" data-task-tone="0">
-    <div id="first-task-heading" class="section-head"><h2 class="generation-task-label">任务 A</h2></div>
+    <div id="first-task-heading" class="section-head"><h2 class="generation-task-label">任务 A</h2><button id="generate-task-a" class="primary" aria-label="任务 A 开始生图" disabled>开始生图</button></div>
     <div class="generation-inputs">
       <div class="generation-main"><div class="section-head"><h2>主图 <small>必选</small></h2><label class="button">选择主图<input type="file" id="import-base" accept=".psd,image/png,image/jpeg,image/webp" hidden></label></div><div id="base-preview" class="base-preview"></div><p id="base-info" class="meta"></p></div>
       <div class="generation-brief">
@@ -36,7 +36,6 @@
     <div class="generation-reference-section"><div class="section-head"><div><h2>参考图</h2><p class="meta" id="reference-summary"></p></div><label class="button">添加参考图<input id="generation-reference-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label></div><div id="generation-references" class="generation-references"></div></div>
   </article>
   <div id="generation-tasks"></div>
-  <div class="button-row generation-bar"><button id="generate-now" class="primary push-right">开始生图</button></div>
   <section id="generation-results" aria-labelledby="generation-results-heading">
     <div class="section-head"><h2 id="generation-results-heading">生成结果</h2></div>
     <div id="runs" class="runs"></div>
