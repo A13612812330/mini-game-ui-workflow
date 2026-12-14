@@ -74,8 +74,15 @@
       </div>
       <footer class="canvas-meta"><span id="canvas-info"></span><span id="zoom-readout"></span><details class="shortcut-menu"><summary>快捷键</summary><p>V 选择 · H 平移 · 空格拖动<br>R 矩形 · L 套索 · Ctrl / Cmd + Z 撤回精修选区<br>Ctrl / Cmd + 滚轮缩放<br>方向键 1px · Shift + 方向键 10px<br>Ctrl / Cmd + D 复制图层 · Delete 删除</p></details></footer>
     </article>
+    </div>
       <section id="refine-stage" class="card refine-controls" aria-labelledby="refine-heading">
-        <header class="section-head refine-header"><h2 id="refine-heading">精修设置</h2><button id="refine-submit" class="primary" disabled>开始精修</button></header>
+        <header class="section-head refine-header">
+          <h2 id="refine-heading">精修设置</h2>
+          <div class="button-row refine-run-controls">
+            <label for="refine-count">输出数量</label><input id="refine-count" type="number" min="1" max="32" step="1" value="1" required>
+            <button id="refine-submit" class="primary" disabled>开始精修</button>
+          </div>
+        </header>
         <div class="refine-fields">
           <div class="refine-brief">
             <label for="refine-prompt">精修提示词</label><textarea id="refine-prompt" rows="4" placeholder="例如：1 号选区清除旧卡框，沿用参考图 1 的木纹。"></textarea>
@@ -95,7 +102,6 @@
           <button id="refine-undo">撤回选区</button><button id="refine-clear">清除选区</button>
         </div>
       </section>
-    </div>
     <div class="canvas-side">
     <section id="outputs" class="card output-card" aria-labelledby="output-heading">
       <div class="section-head"><h2 id="output-heading">画布完成</h2><span class="meta" id="output-info"></span></div>

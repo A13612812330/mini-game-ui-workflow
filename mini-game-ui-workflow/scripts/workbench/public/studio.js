@@ -588,21 +588,26 @@ async function refineReferences(run,input){
   }
   return refs;
 }
-async function submit(owner,run){
+async function generationInput(before,area){
+  const input=await inputImage(before,area),preview=await dataURL(input);
+  const digest=await crypto.subtle.digest('SHA-256',await before.arrayBuffer());
+  const baseHash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  return {input,preview,baseHash};
+}
+async function submit(owner,run,requested=run.cells){
   if(putting.has(run))return;
   putting.add(run);
+  const eligible=cell=>cell&&!cell.result&&(!cell.bridge||terminal.has(cell.state));
+  const cells=(run.sequential?[nextCandidate(run)]:requested).filter(eligible);
+  let sharedInput,sharedReferences,submitting=cells[0];
   try{
     await connect();
-    const eligible=cell=>cell&&!cell.result&&(!cell.bridge||terminal.has(cell.state));
-    const cells=run.sequential?[nextCandidate(run)].filter(eligible):run.cells.filter(eligible);
     for(const cell of cells){
       if(owner.deletedAt)return;
-      const before=cell.main?.preview||run.before,input=await inputImage(before,run.area);
-      const preview=await dataURL(input);
-      const detailRefs=run.refine?await refineReferences(run,input):[];
-      const digest=await crypto.subtle.digest('SHA-256',await before.arrayBuffer());
-      const baseHash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-      const references=run.refine?detailRefs:await Promise.all((cell.references||(cell.reference?[cell.reference]:[])).map(async ref=>({name:ref.number?`参考图${ref.number} · ${ref.name}`:ref.name,focus:ref.focus||'',png:await dataURL(ref.blob)})));
+      submitting=cell;
+      const before=cell.main?.preview||run.before;
+      const {input,preview,baseHash}=run.refine?(sharedInput??=await generationInput(before,run.area)):await generationInput(before,run.area);
+      const references=run.refine?(sharedReferences??=await refineReferences(run,input)):await Promise.all((cell.references||(cell.reference?[cell.reference]:[])).map(async ref=>({name:ref.number?`参考图${ref.number} · ${ref.name}`:ref.name,focus:ref.focus||'',png:await dataURL(ref.blob)})));
       const prior=run.sequential&&run.cells.find(item=>item.task===cell.task&&item.variation===cell.variation-1)?.result;
       if(prior&&prior.size<=16*1024*1024)references.push({name:'同任务上一张候选',referenceKind:'variant-contrast',png:await dataURL(prior)});
       const lassoNote=run.refine&&run.settings.editRegions?.some(region=>region.points)?'\n带编号的套索蓝线是实际修补边界，对应矩形坐标只用于定位。只修改轮廓内要修的像素，避免让文字或控件跨出轮廓。':'';
@@ -610,28 +615,29 @@ async function submit(owner,run){
       const repairRefs=references.flatMap((ref,index)=>ref.referenceKind==='refine-user-style'?[`第 ${index+2} 张输入图片对应「${ref.name}」`]:[]);
       const referenceNote=numberedRefs.length?'\n界面参考图编号与附件顺序的对应关系：'+numberedRefs.join('；')+'。':'';
       const repairNote=repairRefs.length?'\n精修参考：'+repairRefs.join('；')+'。按用户指定用途参考这些图片的局部颜色、纹理和造型，保留当前画布布局和非目标内容。':'';
-      const prompt=(cell.prompt??run.settings.prompt)+(run.refine?lassoNote+repairNote:referenceNote+'\n变体 '+(cell.variation||cell.variant)+(cell.variation>1?'。'+distinctVariant:'。'));
+      const batchNote=run.refine&&run.cells.length>1?`\n这是本轮第 ${cell.variant} 张方案，独立完成同一精修要求，保留指定位置、大小、配色和文案。`:'';
+      const prompt=(cell.prompt??run.settings.prompt)+(run.refine?lassoNote+repairNote+batchNote:referenceNote+'\n变体 '+(cell.variation||cell.variant)+(cell.variation>1?'。'+distinctVariant:'。'));
       const response=await api('jobs',{clientJobId:cell.id,projectId:owner.id,baseHash,preview,scope:'concept',designMode:run.refine?'composition-refine':'scoped-edit',followup:run.refineRound>1,style:cell.name.slice(0,180),editScope:run.settings.scope,styleStrength:run.settings.strength,focusMode:run.area?'region':'full',gameTitle:run.settings.title,prompt,editRegions:localRegions(run.settings.editRegions,run.area),protectRegions:localRegions(run.settings.protectRegions,run.area),targets:[],references});
       const job=await response.json();cell.bridge=job.id;cell.state=job.state;cell.error='';cell.checked=now();
       await persist(owner);refreshRuns(owner);
     }
   }catch(error){
-    if(run.sequential){
-      const cell=nextCandidate(run);
-      if(cell&&!cell.result){cell.state='failed';cell.error=error.message;cell.checked=now();await persist(owner);refreshRuns(owner)}
+    if((run.sequential||run.refine)&&submitting&&!submitting.result){
+      submitting.state='failed';submitting.error=error.message;submitting.checked=now();
+      await persist(owner);refreshRuns(owner);
     }
     throw error;
   }finally{putting.delete(run)}
 }
-function runActions(owner,run){
+function runActions(owner,run,cells=run.cells){
   const actions=node('div','','button-row run-actions');
   if(localModelOnly||run.sample||run.inputOnly)return actions;
   const next=nextCandidate(run);
-  const retry=run.sequential?next&&(run.paused||terminal.has(next.state)):run.cells.some(c=>!c.result&&(!c.bridge||terminal.has(c.state)));
-  if(retry)actions.append(button('提交／重试',async()=>{run.paused=false;await submit(owner,run)}));
-  if(run.cells.some(c=>c.bridge&&!terminal.has(c.state)))actions.append(button('取消',async()=>{
+  const retry=run.sequential?next&&(run.paused||terminal.has(next.state)):cells.some(c=>!c.result&&(!c.bridge||terminal.has(c.state)));
+  if(retry)actions.append(button('提交／重试',async()=>{run.paused=false;await submit(owner,run,cells)}));
+  if(cells.some(c=>c.bridge&&!terminal.has(c.state)))actions.append(button('取消',async()=>{
     if(run.sequential){run.paused=true;await persist(owner)}
-    for(const cell of run.cells.filter(c=>c.bridge&&!terminal.has(c.state))){const result=await(await api(`jobs/${cell.bridge}/cancel`,{})).json();cell.state=result.state;cell.checked=now()}
+    for(const cell of cells.filter(c=>c.bridge&&!terminal.has(c.state))){const result=await(await api(`jobs/${cell.bridge}/cancel`,{})).json();cell.state=result.state;cell.checked=now()}
     await persist(owner);refreshRuns(owner);
   }));
   return actions;
@@ -1059,6 +1065,7 @@ function showFinishedResult(owner,cell,before,draft=false){
 function renderRefineStage(){
   const settings=refineSettings(project),field=$('refine-prompt');
   if(field.value!==settings.prompt)field.value=settings.prompt;
+  $('refine-count').value=settings.count??1;
   syncRefinePresets();renderRefineReferences();drawRefineBoxes();renderRefineGallery();
 }
 function renderRefineReferences(){
@@ -1092,7 +1099,7 @@ function renderRefineGallery(){
   const owner=project;
   const cards=[
     ...drafts(owner).map(cell=>({cell,date:cell.created})),
-    ...owner.runs.filter(run=>run.stage&&run.cells[0]).map(run=>({cell:run.cells[0],run,date:run.created})),
+    ...owner.runs.filter(run=>run.stage).flatMap(run=>run.cells.map(cell=>({cell,run,date:run.created}))),
   ].sort((a,b)=>b.date-a.date);
   $('canvas-gallery-section').hidden=!cards.length;
   document.querySelector('[aria-controls="canvas-gallery-section"]').disabled=!cards.length;
@@ -1103,7 +1110,7 @@ function renderRefineGallery(){
     if(current)card.dataset.current='true';
     const heading=node('h3',cell.name);heading.title=cell.name;card.append(heading);
     if(!cell.result){
-      card.append(node('p',(jobStates[cell.state]||cell.state)+(cell.error?' · '+cell.error:''),'meta'),runActions(owner,run));return card;
+      card.append(node('p',(jobStates[cell.state]||cell.state)+(cell.error?' · '+cell.error:''),'meta'),runActions(owner,run,[cell]));return card;
     }
     const preview=button('',()=>showFinishedResult(owner,cell,run?.before,true));
     preview.className='finished-preview';preview.setAttribute('aria-label','预览 '+cell.name);preview.append(image(cell.result));card.append(preview);
@@ -1142,6 +1149,9 @@ $('refine-presets').append(...refinePresets.map(([label,tip])=>{
 }));
 $('refine-prompt').addEventListener('input',e=>{
   refineSettings(project).prompt=e.target.value;persistSoon();syncRefinePresets();
+});
+$('refine-count').addEventListener('input',e=>{
+  if(e.target.validity.valid){refineSettings(project).count=e.target.valueAsNumber;persistSoon()}
 });
 function resetRefineSelection(){
   refineDrag=null;refineRects=[];
@@ -1184,21 +1194,27 @@ bind('refine-undo',()=>{refineRects.pop();drawRefineBoxes()});
 bind('refine-clear',()=>{resetRefineSelection();drawRefineBoxes()});
 bind('refine-submit',async()=>{
   if(!base||composingRefine||savingFinished||localModelOnly)return;
+  const quantity=$('refine-count');
+  if(!quantity.reportValidity())return;
+  const count=quantity.valueAsNumber;
   const owner=project,fixed=base,{width,height}=fixed.image;
   const editRegions=copy(refineRects),area=cropArea(editRegions,width,height);
   const input=refineSettings(owner);
   const settings={scope:'directed',strength:'balanced',title:'',prompt:input.prompt.trim(),editRegions,protectRegions:[]};
   const refineRefs=input.refs.filter(ref=>ref.enabled!==false).map(ref=>({...ref}));
   const resultId=owner.edits.length?null:owner.base.resultId;
-  const prior=owner.runs.find(run=>run.stage&&run.cells[0]?.id===resultId);
+  const prior=resultId&&owner.runs.find(run=>run.stage&&run.cells.some(cell=>cell.id===resultId));
   const fromDraft=resultId&&drafts(owner).find(cell=>cell.id===resultId);
   composingRefine=true;updateToolbar();
   try{
-    const cell=prior?.cells[0]||fromDraft||await captureDraft(owner);
+    const cell=prior?.cells.find(item=>item.id===resultId)||fromDraft||await captureDraft(owner);
     if(!cell||project!==owner||owner.deletedAt||base!==fixed)return;
     const finalId=prior?.finalId||cell.id,refineRound=(prior?.refineRound||0)+1;
     const name=(drafts(owner).find(item=>item.id===finalId)?.name||cell.name)+' · '+(refineRound>1?'精修第 '+refineRound+' 轮':'精修');
-    const run={id:id(),before:cell.result,created:now(),settings,area,refine:true,stage:true,refineRound,refineRefs,finalId,cols:1,cells:[{id:id(),name,variant:1,column:0,state:'draft'}]};
+    const cells=Array.from({length:count},(_,index)=>({
+      id:id(),name:count===1?name:`${name} · ${index+1}/${count}`,variant:index+1,column:index,state:'draft',
+    }));
+    const run={id:id(),before:cell.result,created:now(),settings,area,refine:true,stage:true,refineRound,refineRefs,finalId,cols:count,cells};
     if(refineRound===1&&cell.replacementGuide)run.replacementGuide=cell.replacementGuide;
     owner.runs.unshift(run);
     try{await persist(owner)}catch(error){owner.runs=owner.runs.filter(item=>item!==run);throw error}
