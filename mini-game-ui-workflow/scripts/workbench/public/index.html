@@ -37,7 +37,7 @@
   </article>
   <div id="generation-tasks"></div>
   <section id="generation-results" aria-labelledby="generation-results-heading">
-    <div class="section-head"><h2 id="generation-results-heading">生成结果</h2></div>
+    <div class="section-head"><h2 id="generation-results-heading">生成结果</h2><button id="generation-image-trash" aria-haspopup="dialog">回收站</button></div>
     <div id="runs" class="runs"></div>
   </section>
 </section>
@@ -146,7 +146,7 @@
     </div>
   </div>
   <section id="canvas-gallery-section" class="canvas-stage" data-task-tone="2" hidden aria-labelledby="canvas-gallery-heading">
-    <h2 id="canvas-gallery-heading" class="refine-gallery-title">成品展示</h2>
+    <div class="section-head"><h2 id="canvas-gallery-heading" class="refine-gallery-title">成品展示</h2><button id="gallery-image-trash" aria-haspopup="dialog">回收站</button></div>
     <div id="refine-gallery" class="refine-gallery"></div>
   </section>
 </section>
@@ -183,8 +183,12 @@
 <dialog id="finished-delete" aria-labelledby="finished-delete-heading">
   <div class="section-head"><h2 id="finished-delete-heading">删除这张图片？</h2></div>
   <p id="finished-delete-name"></p>
-  <p class="meta">可以从对应项目卡片的「已删除」恢复。</p>
+  <p id="finished-delete-hint" class="meta"></p>
   <div class="button-row"><button data-close autofocus>取消</button><button id="finished-delete-confirm" class="danger-action push-right">删除图片</button></div>
+</dialog>
+<dialog id="image-trash" aria-labelledby="image-trash-heading">
+  <div class="section-head"><h2 id="image-trash-heading">图片回收站</h2><button data-close>关闭</button></div>
+  <div id="image-trash-list"></div>
 </dialog>
 <dialog id="extract-dialog"><div class="section-head"><div><h2>选区预览</h2><p id="extract-size" class="meta"></p></div><button data-close>关闭</button></div><canvas id="extract-image"></canvas><div class="fields"><label>名称<input id="extract-name"></label><label>提取方式<select id="extract-mode"><option value="crop">保留选区像素</option><option value="edge">去除相连背景</option></select></label></div><div class="button-row"><span id="extract-meta" class="meta"></span><button id="extract-next" class="push-right">继续圈选</button><button id="extract-save" class="primary">收录</button></div></dialog>
 <dialog id="result-dialog"><div class="section-head"><h2 id="result-name">采集图</h2><button data-close>关闭</button></div><div class="result-zoom-tools button-row" aria-label="预览缩放">

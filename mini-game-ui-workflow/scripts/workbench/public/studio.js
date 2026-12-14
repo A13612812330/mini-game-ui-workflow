@@ -805,18 +805,23 @@ function renderGenerationProgress(run){
   updateGenerationProgress(section,run);
   return section;
 }
+function generationRuns(owner){
+  return owner.runs.filter(run=>!run.refine&&!run.inputOnly);
+}
 function renderRuns(){
   if(!project)return;
   const el=$('runs');
   const scrolls=new Map([...el.querySelectorAll('[data-gallery]')].map(grid=>[grid.dataset.gallery,grid.scrollLeft]));
   el.replaceChildren();
-  const history=project.runs.filter(run=>!run.refine&&!run.inputOnly);
-  if(!history.length){el.append(node('p','还没有生图任务。','empty'));return}
+  updateImageTrashButton('generation');
+  const history=generationRuns(project).filter(run=>run.cells.some(cell=>!cell.removedAt));
+  if(!history.length){el.append(node('p','暂无生成结果。','empty'));return}
   for(const run of history){
+    const visible=run.cells.filter(cell=>!cell.removedAt);
     const panel=node('article','','card run task-row');
     const status=node('div','','task-status');
     const labels=node('div','','run-task-labels');
-    const groups=[...new Set(run.cells.map(cell=>cell.task??0))];
+    const groups=[...new Set(visible.map(cell=>cell.task??0))];
     if(run.sample)labels.append(node('strong','风格范例'));
     else for(const task of groups){
       const tag=node('strong','任务 '+taskLetter(task),'run-task-label');
@@ -830,7 +835,7 @@ function renderRuns(){
     status.append(runActions(project,run));panel.append(status);
     const grid=node('div','','run-grid');grid.dataset.gallery=run.id;
     grid.tabIndex=0;grid.setAttribute('aria-label','任务结果，可横向滚动');
-    for(const cell of run.cells){
+    for(const cell of visible){
       const card=node('article','','run-cell');
       if(!run.sample)card.dataset.taskTone=taskTone(cell.task??0);
       const tile=button('',()=>cell.result?openResult(cell.main?{...run,main:cell.main,before:cell.main.preview}:run,cell):say(`${jobStates[cell.state]||cell.state} · ${cell.error||cell.message||'暂无结果'}`));
@@ -840,7 +845,9 @@ function renderRuns(){
       if(cell.result){
         const current=project.base?.resultId===cell.id;
         const pick=button(current?'当前主图':'设为主图',()=>useResultAsBase(cell));
-        pick.className='run-promote';pick.disabled=current;card.append(pick);
+        pick.className='run-promote';pick.disabled=current;
+        const actions=node('div','','run-cell-actions');
+        actions.append(pick,imageRemoveButton(project,cell,'generation'));card.append(actions);
       }
       grid.append(card);
     }
@@ -1109,7 +1116,7 @@ const refineSettings=owner=>owner.refineSettings??={prompt:'',refs:[]};
 
 async function captureDraft(owner){
   const fixed=base,underlay=owner.base.preview,edits=copy(owner.edits),layout=JSON.stringify(edits);
-  if(lastCapture?.owner===owner&&lastCapture.base===fixed&&lastCapture.layout===layout)return lastCapture.cell;
+  if(lastCapture?.owner===owner&&lastCapture.base===fixed&&lastCapture.layout===layout&&!lastCapture.cell.removedAt)return lastCapture.cell;
   const rows=await resolveLayers(edits);
   if(project!==owner||owner.deletedAt||base!==fixed)return;
   const composed=await composition(rows),result=await png(composed);
@@ -1174,14 +1181,19 @@ async function publishFinished(owner,cell,before){
   if(owner===project&&page==='canvas')renderRefineGallery();
   say('已加入成品管理');
 }
-function renderRefineGallery(){
-  const owner=project;
-  const cards=[
+function galleryEntries(owner){
+  return [
     ...drafts(owner).map(cell=>({cell,date:cell.created})),
     ...owner.runs.filter(run=>run.stage).flatMap(run=>run.cells.map(cell=>({cell,run,date:run.created}))),
-  ].sort((a,b)=>b.date-a.date);
-  $('canvas-gallery-section').hidden=!cards.length;
-  document.querySelector('[aria-controls="canvas-gallery-section"]').disabled=!cards.length;
+  ];
+}
+function renderRefineGallery(){
+  const owner=project,entries=galleryEntries(owner);
+  const cards=entries.filter(({cell})=>!cell.removedAt).sort((a,b)=>b.date-a.date);
+  $('canvas-gallery-section').hidden=!entries.length;
+  document.querySelector('[aria-controls="canvas-gallery-section"]').disabled=!entries.length;
+  updateImageTrashButton('gallery');
+  if(!cards.length){$('refine-gallery').replaceChildren(node('p','暂无成品，可从回收站恢复。','empty'));return}
   const saved=new Set(finals(owner).filter(cell=>!cell.removedAt).map(cell=>cell.sourceId));
   $('refine-gallery').replaceChildren(...cards.map(({cell,run})=>{
     const card=node('article','','card refine-result');
@@ -1197,7 +1209,7 @@ function renderRefineGallery(){
     const promote=button(current?'当前主图':'设为主图',()=>useResultAsBase(cell));
     promote.className='promote-refinement';promote.disabled=current;actions.append(promote);
     const add=button(saved.has(cell.id)?'已加入':'加入成品管理',()=>publishFinished(owner,cell,run?.before));
-    add.disabled=saved.has(cell.id);actions.append(add);card.append(actions);return card;
+    add.disabled=saved.has(cell.id);actions.append(add,imageRemoveButton(owner,cell,'gallery'));card.append(actions);return card;
   }));
 }
 const maxRefineRegions=32;
@@ -1302,22 +1314,84 @@ bind('refine-submit',async()=>{
     await submit(owner,run);
   }finally{composingRefine=false;updateToolbar()}
 });
-bind('delete-finished-image',()=>{
-  if(!viewed?.run?.finalOnly)return;
-  $('finished-delete-name').textContent=viewed.cell.name;
+const imageTrashSections={generation:'生成结果',gallery:'成品展示'};
+let pendingImageRemoval=null,openImageTrash=null;
+function imageRemoveButton(owner,cell,section){
+  const remove=button('删除',()=>confirmImageRemoval(owner,cell,section));
+  remove.className='danger-outline';remove.setAttribute('aria-label','删除 '+cell.name);return remove;
+}
+function confirmImageRemoval(owner,cell,section){
+  if(owner.deletedAt||!cell.result||cell.removedAt)return;
+  pendingImageRemoval={owner,cell,section};
+  $('finished-delete-name').textContent=cell.name;
+  $('finished-delete-hint').textContent=section?('可以从「'+imageTrashSections[section]+'」右上方的回收站恢复。'):'可以从对应项目卡片的「已删除」恢复。';
   $('finished-delete').showModal();
+}
+bind('delete-finished-image',()=>{
+  if(viewed?.run?.finalOnly&&!viewed.run.draft)confirmImageRemoval(viewed.owner,viewed.cell);
 });
 bind('finished-delete-confirm',async()=>{
-  if(!viewed?.run?.finalOnly)return;
-  const {owner,cell}=viewed,control=$('finished-delete-confirm');
+  if(!pendingImageRemoval)return;
+  const {owner,cell,section}=pendingImageRemoval,control=$('finished-delete-confirm');
   if(owner.deletedAt||cell.removedAt)return;
   control.disabled=true;cell.removedAt=now();
   try{
     try{await persist(owner)}catch(error){delete cell.removedAt;throw error}
-    $('finished-delete').close();$('result-dialog').close();
-    updateFinishedProject(owner);say('图片已删除，可在成品管理恢复');
+    pendingImageRemoval=null;
+    $('finished-delete').close();
+    if($('result-dialog').open&&viewed?.cell===cell)$('result-dialog').close();
+    refreshImageSection(owner,section);
+    say(section?'图片已移到回收站':'图片已删除，可在成品管理恢复');
   }finally{control.disabled=false}
 });
+function removedImageCells(owner,section){
+  const cells=section==='generation'?generationRuns(owner).flatMap(run=>run.cells):galleryEntries(owner).map(({cell})=>cell);
+  return cells.filter(cell=>cell.removedAt).sort((a,b)=>b.removedAt-a.removedAt);
+}
+function updateImageTrashButton(section){
+  const count=removedImageCells(project,section).length;
+  $(section+'-image-trash').textContent=count?`回收站（${count}）`:'回收站';
+}
+function refreshImageSection(owner,section){
+  if(!section)updateFinishedProject(owner);
+  else if(owner===project){
+    if(section==='generation')renderRuns();else renderRefineGallery();
+  }
+}
+async function restoreImage(owner,cell,section){
+  const removedAt=cell.removedAt;
+  if(!removedAt||owner.deletedAt)return;
+  delete cell.removedAt;
+  try{await persist(owner)}catch(error){cell.removedAt=removedAt;throw error}
+  refreshImageSection(owner,section);say('图片已恢复');
+}
+function renderImageTrash(owner,section){
+  const cells=removedImageCells(owner,section),list=$('image-trash-list');
+  $('image-trash-heading').textContent=imageTrashSections[section]+'回收站';
+  list.replaceChildren(...cells.map(cell=>{
+    const row=node('div','','image-trash-row'),preview=image(cell.result);
+    preview.alt='';
+    const restore=button('恢复',async()=>{
+      restore.disabled=true;
+      try{
+        await restoreImage(owner,cell,section);
+        if(openImageTrash?.owner===owner&&openImageTrash.section===section&&$('image-trash').open){
+          renderImageTrash(owner,section);
+          ($('image-trash-list').querySelector('button')||$('image-trash').querySelector('[data-close]')).focus();
+        }
+      }finally{restore.disabled=false}
+    });
+    restore.setAttribute('aria-label','恢复 '+cell.name);
+    row.append(preview,node('span',cell.name),restore);return row;
+  }));
+  if(!cells.length)list.append(node('p','回收站为空。','empty'));
+}
+for(const section of Object.keys(imageTrashSections)){
+  bind(section+'-image-trash',()=>{
+    openImageTrash={owner:project,section};
+    renderImageTrash(project,section);$('image-trash').showModal();
+  });
+}
 function finishedActions(owner,cell,before){
   const actions=node('div','','button-row finished-actions');
   const downloadPNG=button('下载 PNG',()=>download(cell.result,cell.name+'.png'));
@@ -1343,11 +1417,7 @@ function renderRemovedImages(owner,entries){
   const removed=node('details','','finished-removed');
   removed.append(node('summary',`已删除（${entries.length}）`));
   for(const {cell} of entries){
-    const restore=button('恢复',async()=>{
-      const removedAt=cell.removedAt;delete cell.removedAt;
-      try{await persist(owner)}catch(error){cell.removedAt=removedAt;throw error}
-      updateFinishedProject(owner);say('图片已恢复');
-    });
+    const restore=button('恢复',()=>restoreImage(owner,cell));
     const row=node('div','','finished-removed-row');
     row.append(node('span',cell.name),restore);removed.append(row);
   }
@@ -1417,7 +1487,7 @@ bind('focus-mode',()=>{
 });
 
 function sources(){
-  const generated=project.runs.filter(run=>!run.refine&&!run.inputOnly).flatMap(run=>run.cells.filter(cell=>cell.result).map(cell=>({
+  const generated=generationRuns(project).flatMap(run=>run.cells.filter(cell=>cell.result&&!cell.removedAt).map(cell=>({
     id:'cell:'+cell.id,name:`${cell.name} · ${new Date(run.created).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}`,blob:cell.result,
   })));
   return [...generated,...finals(project).filter(cell=>!cell.removedAt).map(cell=>({id:'final:'+cell.id,name:'成品 · '+cell.name,blob:cell.result}))];
