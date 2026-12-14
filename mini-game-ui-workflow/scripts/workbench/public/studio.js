@@ -34,7 +34,7 @@ async function activate(next){
   const revision=++baseRevision;
   sourceRevision++;visualRevision++;
   project=next;base=null;assetId=layerId=nativePath=null;sourceId=localStorage.getItem('art-canvas-source:'+next.id)||'';source=null;
-  undo=[];redo=[];pending=[];draft=null;selectionMode=null;zoomFactor=null;setTool('select');setInspector('assets');toggleSource(false);
+  undo=[];redo=[];pending=[];draft=null;selectionMode=null;zoomFactor=null;resetRefineSelection();setTool('select');setInspector('assets');toggleSource(false);
   $('canvas-zoom').value='fit';$('asset-query').value='';
   localStorage.setItem('art-canvas-active',next.id);
   if(next.base){const decodedBase=await decoded(next.base.blob,next.base.kind);if(revision!==baseRevision)return;base=decodedBase}
@@ -209,7 +209,7 @@ async function setBaseAsset({blob,format,name,resultId}){
   if(project!==owner||change!==baseChange)return;
   const previous={base:owner.base,edits:owner.edits,settings:copy(owner.settings)};
   const priorMain=owner.generationMain;
-  const version=owner.base?{id:id(),name:'更换底板前',date:now(),...previous}:null;
+  const version=owner.base?{id:id(),name:'更换底板前 · '+owner.base.name,date:now(),...previous}:null;
   if(version)owner.versions.unshift(version);
   const {width,height}=parsed.image;
   owner.base={blob,kind:format,name,preview,width,height,resultId,layerCount:leaves(parsed.doc?.children).length};
@@ -221,7 +221,7 @@ async function setBaseAsset({blob,format,name,resultId}){
     throw error;
   }
   if(project!==owner||change!==baseChange)return;
-  base=parsed;undo=[];redo=[];layerId=nativePath=null;zoomFactor=null;$('canvas-zoom').value='fit';
+  base=parsed;undo=[];redo=[];layerId=nativePath=null;zoomFactor=null;resetRefineSelection();setTool('select');$('canvas-zoom').value='fit';
   if(resultId){sourceId='cell:'+resultId;await show('canvas');say(version?'已设为主图，原画布已保存到版本':'已设为主图');return}
   await selectSource(sourceId);render();say('底板已固定');
 }
@@ -583,6 +583,9 @@ async function refineReferences(run,input){
     const marked=await png(guide);
     if(marked.size<=16*1024*1024)refs.push({name:'编号选区参考',referenceKind:'refine-selection',png:await dataURL(marked)});
   }
+  for(const ref of run.refineRefs||[]){
+    refs.push({name:`参考图${ref.number} · ${ref.name}`,referenceKind:'refine-user-style',png:await dataURL(ref.blob)});
+  }
   return refs;
 }
 async function submit(owner,run){
@@ -604,8 +607,10 @@ async function submit(owner,run){
       if(prior&&prior.size<=16*1024*1024)references.push({name:'同任务上一张候选',referenceKind:'variant-contrast',png:await dataURL(prior)});
       const lassoNote=run.refine&&run.settings.editRegions?.some(region=>region.points)?'\n带编号的套索蓝线是实际修补边界，对应矩形坐标只用于定位。只修改轮廓内要修的像素，避免让文字或控件跨出轮廓。':'';
       const numberedRefs=run.refine?[]:references.flatMap((ref,index)=>/^参考图\d+ · /.test(ref.name)?[`第 ${index+2} 张输入图片对应「${ref.name}」`]:[]);
+      const repairRefs=references.flatMap((ref,index)=>ref.referenceKind==='refine-user-style'?[`第 ${index+2} 张输入图片对应「${ref.name}」`]:[]);
       const referenceNote=numberedRefs.length?'\n界面参考图编号与附件顺序的对应关系：'+numberedRefs.join('；')+'。':'';
-      const prompt=(cell.prompt??run.settings.prompt)+(run.refine?lassoNote:referenceNote+'\n变体 '+(cell.variation||cell.variant)+(cell.variation>1?'。'+distinctVariant:'。'));
+      const repairNote=repairRefs.length?'\n精修参考：'+repairRefs.join('；')+'。按用户指定用途参考这些图片的局部颜色、纹理和造型，保留当前画布布局和非目标内容。':'';
+      const prompt=(cell.prompt??run.settings.prompt)+(run.refine?lassoNote+repairNote:referenceNote+'\n变体 '+(cell.variation||cell.variant)+(cell.variation>1?'。'+distinctVariant:'。'));
       const response=await api('jobs',{clientJobId:cell.id,projectId:owner.id,baseHash,preview,scope:'concept',designMode:run.refine?'composition-refine':'scoped-edit',followup:run.refineRound>1,style:cell.name.slice(0,180),editScope:run.settings.scope,styleStrength:run.settings.strength,focusMode:run.area?'region':'full',gameTitle:run.settings.title,prompt,editRegions:localRegions(run.settings.editRegions,run.area),protectRegions:localRegions(run.settings.protectRegions,run.area),targets:[],references});
       const job=await response.json();cell.bridge=job.id;cell.state=job.state;cell.error='';cell.checked=now();
       await persist(owner);refreshRuns(owner);
@@ -886,7 +891,7 @@ function openResult(run,cell,owner=project){
   viewed={run,cell,owner};$('result-name').textContent=cell.name;displayResult(false);
   $('result-before').hidden=!!(run.inputOnly||run.sample);$('result-after').hidden=!!(run.inputOnly||run.sample);$('result-use').hidden=!!run.finalOnly;
   $('result-use').textContent=base?'沿用画布底板，作为来源':'沿用主图，作为来源';
-  $('result-main').hidden=!!run.finalOnly;
+  $('result-main').hidden=!!run.finalOnly&&!run.draft;
   $('delete-finished-image').hidden=!run.finalOnly||!!run.draft;
   $('result-main').disabled=project.base?.resultId===cell.id;
   $('result-main').textContent=$('result-main').disabled?'当前主图':'设为主图';
@@ -1012,71 +1017,68 @@ bind('download-layered',()=>{
   if(cell?.decomposition?.psd)download(cell.decomposition.psd,cell.name+'-分层.psd');
 });
 
-let savingFinished=false,refineTarget=null,composingRefine=false;
+let savingFinished=false,composingRefine=false,lastCapture=null;
 const finals=owner=>owner.finals||[];
 const drafts=owner=>owner.refineDrafts||[];
+const refineSettings=owner=>owner.refineSettings??={prompt:'',refs:[]};
+
+async function captureDraft(owner){
+  const fixed=base,underlay=owner.base.preview,edits=copy(owner.edits),layout=JSON.stringify(edits);
+  if(lastCapture?.owner===owner&&lastCapture.base===fixed&&lastCapture.layout===layout)return lastCapture.cell;
+  const rows=await resolveLayers(edits);
+  if(project!==owner||owner.deletedAt||base!==fixed)return;
+  const composed=await composition(rows),result=await png(composed);
+  const pasted=rows.filter(({edit})=>!edit.target&&!edit.hidden&&(edit.alpha??1)>0);
+  let replacementGuide;
+  if(pasted.length){
+    const overlay=canvas(composed.width,composed.height),ctx=overlay.getContext('2d');
+    for(const {edit,image} of pasted)paintItem(ctx,edit,image);
+    replacementGuide={underlay,overlay:await png(overlay)};
+  }
+  if(project!==owner||owner.deletedAt||base!==fixed)return;
+  const previous=drafts(owner),name=owner.name+' · 组合稿 '+(previous.length+1);
+  const cell={id:id(),name,result,width:composed.width,height:composed.height,created:now(),state:'completed'};
+  if(replacementGuide)cell.replacementGuide=replacementGuide;
+  owner.refineDrafts=[cell,...previous];
+  try{await persist(owner)}catch(error){owner.refineDrafts=previous;throw error}
+  lastCapture={owner,base:fixed,layout,cell};
+  return cell;
+}
 bind('finish-canvas',async()=>{
-  if(!base||savingFinished)return;
-  const owner=project,fixed=base,underlay=owner.base?.preview,control=$('finish-canvas');
-  const finishLabel=control.textContent;
-  savingFinished=true;control.disabled=true;control.textContent='正在准备精修…';
+  if(!base||savingFinished||composingRefine)return;
+  const owner=project;
+  savingFinished=true;updateToolbar();
   try{
-    const rows=await resolveLayers(copy(owner.edits));
-    if(project!==owner||owner.deletedAt||base!==fixed)return;
-    const composed=await composition(rows),result=await png(composed);
-    const pasted=rows.filter(({edit})=>!edit.target&&!edit.hidden&&(edit.alpha??1)>0);
-    let replacementGuide;
-    if(pasted.length){
-      const overlay=canvas(composed.width,composed.height),ctx=overlay.getContext('2d');
-      for(const {edit,image} of pasted)paintItem(ctx,edit,image);
-      replacementGuide={underlay,overlay:await png(overlay)};
-    }
-    if(project!==owner||owner.deletedAt)return;
-    const previous=drafts(owner),name=`${owner.name} · 组合稿 ${previous.length+1}`;
-    const cell={id:id(),name,result,width:composed.width,height:composed.height,created:now(),state:'completed'};
-    if(replacementGuide)cell.replacementGuide=replacementGuide;
-    const previousSource=owner.refineSource;
-    owner.refineDrafts=[cell,...previous];owner.refineSource={draftId:cell.id,cellId:cell.id};
-    try{await persist(owner)}catch(error){owner.refineDrafts=previous;owner.refineSource=previousSource;throw error}
-    renderRefineStage();jumpCanvasNav('refine-stage');say('组合稿已载入下方精修画布');
-  }finally{control.textContent=finishLabel;savingFinished=false;updateToolbar()}
+    if(!await captureDraft(owner)||project!==owner)return;
+    renderRefineGallery();jumpCanvasNav('canvas-gallery-section');say('组合稿已保存到成品展示');
+  }finally{savingFinished=false;updateToolbar()}
 });
 function showFinishedResult(owner,cell,before,draft=false){
   openResult({finalOnly:true,before,inputOnly:!before,draft},cell,owner);
 }
-function getRefineSelection(owner){
-  const selection=owner.refineSource;
-  const draft=drafts(owner).find(item=>item.id===selection?.draftId)||drafts(owner)[0];
-  if(!draft)return {};
-  const run=owner.runs.find(item=>item.stage&&item.finalId===draft.id&&item.cells[0].id===selection?.cellId&&item.cells[0].result);
-  return {draft,cell:run?.cells[0]||draft,round:run?.refineRound||0};
-}
-function selectRefineSource(draft,cell=draft){
-  project.refineSource={draftId:draft.id,cellId:cell.id};
-  persistSoon();renderRefineStage();
-}
-bind('refine-draft',e=>{
-  const draft=drafts(project).find(item=>item.id===e.target.value);if(draft)selectRefineSource(draft);
-},'onchange');
-bind('refine-original',()=>{
-  const {draft}=getRefineSelection(project);if(draft)selectRefineSource(draft);
-});
 function renderRefineStage(){
-  const owner=project,{draft,cell,round}=getRefineSelection(owner);
-  $('refine-stage').hidden=$('canvas-gallery-section').hidden=!draft;
-  for(const control of $('canvas-nav').querySelectorAll('button:not(:first-child)')){
-    control.disabled=!draft;
-    control.title=draft?'':'先在组合画布点击完成';
-  }
-  if(!draft)setNavLocation($('canvas-nav'),'composition-stage');
-  if(!draft){refineTarget=null;return}
-  $('refine-draft').replaceChildren(...drafts(owner).map(item=>new Option(item.name,item.id)));
-  $('refine-draft').value=draft.id;
-  $('refine-original').hidden=cell===draft;
-  if(refineTarget?.owner!==owner||refineTarget?.cell!==cell)openRefinement(owner,cell,draft.id,round+1).catch(error=>say(error.message));
-  else resizeRefinePreview();
-  renderRefineGallery();
+  const settings=refineSettings(project),field=$('refine-prompt');
+  if(field.value!==settings.prompt)field.value=settings.prompt;
+  syncRefinePresets();renderRefineReferences();drawRefineBoxes();renderRefineGallery();
 }
+function renderRefineReferences(){
+  const settings=refineSettings(project);
+  referenceCards($('refine-references'),$('refine-reference-summary'),settings.refs,ref=>ref.enabled!==false,(ref,enabled)=>{
+    ref.enabled=enabled;persistSoon();renderRefineReferences();
+  },ref=>{
+    settings.refs=settings.refs.filter(item=>item.id!==ref.id);persistSoon();renderRefineReferences();
+  });
+}
+bind('refine-reference-upload',async e=>{
+  const owner=project,settings=refineSettings(owner),files=[...e.target.files];e.target.value='';
+  if(!files.length)return;
+  if(files.some(file=>file.size>16*1024*1024))throw Error('每张精修参考图最多 16 MB');
+  const refs=await Promise.all(files.map(async file=>{await bitmap(file);return {id:id(),name:file.name,blob:file}}));
+  if(owner!==project)return;
+  if(settings.refs.length+refs.length>5)throw Error('最多添加 5 张精修参考图');
+  settings.refs.push(...refs);numberReferences(settings,settings.refs);
+  await persist(owner);if(owner===project)renderRefineReferences();
+},'onchange');
 async function publishFinished(owner,cell,before){
   if(finals(owner).some(item=>item.sourceId===cell.id&&!item.removedAt))return;
   const previous=finals(owner);
@@ -1087,29 +1089,33 @@ async function publishFinished(owner,cell,before){
   say('已加入成品管理');
 }
 function renderRefineGallery(){
-  const owner=project,{draft,cell:selected}=getRefineSelection(owner);
-  if(!draft)return;
-  const cards=[{cell:draft},...owner.runs.filter(run=>run.stage&&run.finalId===draft.id).map(run=>({cell:run.cells[0],run}))];
+  const owner=project;
+  const cards=[
+    ...drafts(owner).map(cell=>({cell,date:cell.created})),
+    ...owner.runs.filter(run=>run.stage&&run.cells[0]).map(run=>({cell:run.cells[0],run,date:run.created})),
+  ].sort((a,b)=>b.date-a.date);
+  $('canvas-gallery-section').hidden=!cards.length;
+  document.querySelector('[aria-controls="canvas-gallery-section"]').disabled=!cards.length;
   const saved=new Set(finals(owner).filter(cell=>!cell.removedAt).map(cell=>cell.sourceId));
   $('refine-gallery').replaceChildren(...cards.map(({cell,run})=>{
     const card=node('article','','card refine-result');
-    card.append(node('h3',run?`精修第 ${run.refineRound} 轮`:'组合稿'));
+    const current=cell.id===owner.base?.resultId;
+    if(current)card.dataset.current='true';
+    const heading=node('h3',cell.name);heading.title=cell.name;card.append(heading);
     if(!cell.result){
       card.append(node('p',(jobStates[cell.state]||cell.state)+(cell.error?' · '+cell.error:''),'meta'),runActions(owner,run));return card;
     }
-    const preview=button('',()=>showFinishedResult(owner,cell,run?.before,true));preview.className='finished-preview';preview.setAttribute('aria-label','预览 '+cell.name);preview.append(image(cell.result));card.append(preview);
+    const preview=button('',()=>showFinishedResult(owner,cell,run?.before,true));
+    preview.className='finished-preview';preview.setAttribute('aria-label','预览 '+cell.name);preview.append(image(cell.result));card.append(preview);
     const actions=node('div','','button-row');
-    if(run){
-      const refine=button(cell===selected?'当前主图':'二次精修',()=>{
-        selectRefineSource(draft,cell);jumpCanvasNav('refine-stage');
-      });refine.disabled=cell===selected||localModelOnly;actions.append(refine);
-    }
+    const promote=button(current?'当前主图':'设为主图',()=>useResultAsBase(cell));
+    promote.className='promote-refinement';promote.disabled=current;actions.append(promote);
     const add=button(saved.has(cell.id)?'已加入':'加入成品管理',()=>publishFinished(owner,cell,run?.before));
     add.disabled=saved.has(cell.id);actions.append(add);card.append(actions);return card;
   }));
 }
-const refinePreview=$('refine-preview'),refineViewport=$('refine-viewport'),maxRefineRegions=32;
-let refineDrag=null,refineRects=[],refineMode='rect',refineSpace=false;
+const maxRefineRegions=32;
+let refineDrag=null,refineRects=[];
 const refinePresets=[
   ['价签置顶','把选区内的价签放到卡面最上层，保留完整票角、描边和数字。'],
   ['替换旧卡框','去掉选区内被覆盖的旧卡面、边框和底座，补齐背景后保留一份完整的新控件。'],
@@ -1130,22 +1136,22 @@ $('refine-presets').append(...refinePresets.map(([label,tip])=>{
   const control=button(label,()=>{
     const field=$('refine-prompt'),lines=field.value.split('\n');
     field.value=lines.includes(tip)?lines.filter(line=>line!==tip).join('\n'):[field.value.trimEnd(),tip].filter(Boolean).join('\n');
-    syncRefinePresets();
+    field.dispatchEvent(new Event('input'));
   });
   control.title=tip;control.setAttribute('aria-controls','refine-prompt');return control;
 }));
-$('refine-prompt').addEventListener('input',syncRefinePresets);
-function setRefineTool(mode){
-  refineMode=mode;
-  for(const tool of ['rect','lasso','pan'])$('refine-'+tool).setAttribute('aria-pressed',String(mode===tool));
-  refineViewport.classList.toggle('refine-pan',mode==='pan'||refineSpace);
+$('refine-prompt').addEventListener('input',e=>{
+  refineSettings(project).prompt=e.target.value;persistSoon();syncRefinePresets();
+});
+function resetRefineSelection(){
+  refineDrag=null;refineRects=[];
+  $('refine-marks').replaceChildren();
 }
-for(const mode of ['rect','lasso','pan'])bind('refine-'+mode,()=>{setRefineTool(mode);refineViewport.focus({preventScroll:true})});
 function drawRefineBoxes(pending){
   const boxes=pending?[...refineRects,pending]:refineRects;
   $('refine-marks').replaceChildren(...boxes.map((rect,index)=>{
     const mark=node('div','','refine-mark');
-    for(const [property,amount,limit] of [['left',rect.x,refinePreview.width],['top',rect.y,refinePreview.height],['width',rect.w,refinePreview.width],['height',rect.h,refinePreview.height]]){
+    for(const [property,amount,limit] of [['left',rect.x,board.width],['top',rect.y,board.height],['width',rect.w,board.width],['height',rect.h,board.height]]){
       mark.style[property]=100*amount/limit+'%';
     }
     if(rect.points&&rect.w&&rect.h){
@@ -1160,19 +1166,9 @@ function drawRefineBoxes(pending){
   }));
   const count=refineRects.length;
   $('refine-clear').disabled=$('refine-undo').disabled=!count;
-  $('refine-submit').disabled=localModelOnly||composingRefine||(refineTarget?.refineRound>1&&!count);
-  $('refine-area-status').textContent=count?`已选 ${count} 处，选区外保留原像素`:'可用矩形或套索连续选择多处。';
+  $('refine-submit').disabled=!base||localModelOnly||composingRefine||savingFinished;
+  $('refine-area-status').textContent=count?`已选 ${count} 处，选区外保留原像素`:'未圈选时精修整张画布';
 }
-function resizeRefinePreview(){
-  if(!refineViewport.clientWidth||!refinePreview.width||!refinePreview.height)return;
-  const maxHeight=Math.min(window.innerHeight*.48,500);
-  const fit=Math.min(1,refineViewport.clientWidth/refinePreview.width,maxHeight/refinePreview.height);
-  const width=Math.max(1,Math.floor(refinePreview.width*fit*Number($('refine-zoom').value)));
-  $('refine-preview-wrap').style.width=width+'px';
-}
-new ResizeObserver(resizeRefinePreview).observe(refineViewport);
-window.addEventListener('resize',resizeRefinePreview);
-bind('refine-zoom',resizeRefinePreview,'onchange');
 function refineBox(a,b){
   return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(a.x-b.x),h:Math.abs(a.y-b.y)};
 }
@@ -1184,84 +1180,32 @@ function currentRefineShape(drag,point){
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
   return {...refineBox({x:Math.min(...xs),y:Math.min(...ys)},{x:Math.max(...xs),y:Math.max(...ys)}),points};
 }
-refinePreview.onpointerdown=e=>{
-  if(!refineTarget?.ready)return;
-  if(e.button!==0||refineDrag)return;
-  refineViewport.focus({preventScroll:true});
-  if(refineMode==='pan'||refineSpace){
-    refineDrag={id:e.pointerId,pan:{x:e.clientX+refineViewport.scrollLeft,y:e.clientY+refineViewport.scrollTop}};
-    refinePreview.setPointerCapture(e.pointerId);return;
-  }
-  if(refineRects.length>=maxRefineRegions){$('refine-area-status').textContent='已达到 32 处，可先撤回或清除选区。';return}
-  refineDrag={id:e.pointerId,start:photoPoint(e,refinePreview)};
-  if(refineMode==='lasso')refineDrag.points=[refineDrag.start];
-  refinePreview.setPointerCapture(e.pointerId);
-};
-refinePreview.onpointermove=e=>{
-  if(refineDrag?.id!==e.pointerId)return;
-  if(refineDrag.pan){refineViewport.scrollTo(refineDrag.pan.x-e.clientX,refineDrag.pan.y-e.clientY);return}
-  drawRefineBoxes(currentRefineShape(refineDrag,photoPoint(e,refinePreview)));
-};
-refinePreview.onpointerup=e=>{
-  if(refineDrag?.id!==e.pointerId)return;
-  const drag=refineDrag;refineDrag=null;
-  if(drag.pan)return;
-  const rect=currentRefineShape(drag,photoPoint(e,refinePreview));
-  if(rect.w>=4&&rect.h>=4&&(!rect.points||rect.points.length>=3))refineRects.push(rect);
-  drawRefineBoxes();
-};
-refinePreview.onlostpointercapture=()=>{refineDrag=null;drawRefineBoxes()};
 bind('refine-undo',()=>{refineRects.pop();drawRefineBoxes()});
-bind('refine-clear',()=>{refineRects=[];drawRefineBoxes()});
-refineViewport.onkeydown=e=>{
-  const key=e.key.toLowerCase(),mode={v:'rect',l:'lasso',h:'pan'}[key];
-  if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();e.stopPropagation();$('refine-undo').click();return}
-  if(e.ctrlKey||e.metaKey||e.altKey)return;
-  if(mode){e.preventDefault();e.stopPropagation();setRefineTool(mode)}
-  if(e.code==='Space'){e.preventDefault();e.stopPropagation();refineSpace=true;setRefineTool(refineMode)}
-  if(key==='escape'&&refineDrag){e.preventDefault();e.stopPropagation();refineDrag=null;drawRefineBoxes()}
-};
-function releaseRefineSpace(){if(refineSpace){refineSpace=false;setRefineTool(refineMode)}}
-document.addEventListener('keyup',e=>{if(e.code==='Space')releaseRefineSpace()});
-refineViewport.addEventListener('blur',releaseRefineSpace);
-async function openRefinement(owner,cell,finalId,refineRound=1){
-  const target={owner,cell,finalId,refineRound,ready:false};
-  refineTarget=target;
-  $('refine-submit').disabled=true;
-  const {image}=await decoded(cell.result);
-  if(refineTarget!==target||owner!==project||owner.deletedAt||cell.removedAt)return;
-  refinePreview.width=image.width;refinePreview.height=image.height;
-  refinePreview.getContext('2d').drawImage(image,0,0);
-  target.ready=true;refineRects=[];refineDrag=null;refineSpace=false;setRefineTool('rect');drawRefineBoxes();
-  const followup=refineRound>1;
-  $('refine-heading').textContent=followup?'二次精修':'精修成品';
-  $('refine-input-name').textContent=cell.name;
-  $('refine-size').textContent=`${image.width} × ${image.height} px`;
-  $('refine-intro').textContent=followup?'以这张精修稿为底图，框选要继续修改的地方。':'移除被覆盖的旧控件，补齐背景后合入新素材。保留原配色、尺寸和整体框架。';
-  $('refine-prompt').value='';
-  syncRefinePresets();
-  $('refine-prompt').placeholder=followup?'例如：1、2 号价签压在卡面前方，3 号框清掉底座下的箭头和残影。':'例如：清除加号卡后面的旧卡框，保留上层价格牌。';
-  $('refine-zoom').value='1';
-  resizeRefinePreview();refineViewport.scrollTo(0,0);
-}
+bind('refine-clear',()=>{resetRefineSelection();drawRefineBoxes()});
 bind('refine-submit',async()=>{
-  if(composingRefine||!refineTarget?.ready||refineTarget.owner!==project||localModelOnly)return;
-  const {owner,cell,finalId,refineRound}=refineTarget;
-  if(owner.deletedAt||cell.removedAt||refineRound>1&&!refineRects.length)return;
-  composingRefine=true;drawRefineBoxes();
+  if(!base||composingRefine||savingFinished||localModelOnly)return;
+  const owner=project,fixed=base,{width,height}=fixed.image;
+  const editRegions=copy(refineRects),area=cropArea(editRegions,width,height);
+  const input=refineSettings(owner);
+  const settings={scope:'directed',strength:'balanced',title:'',prompt:input.prompt.trim(),editRegions,protectRegions:[]};
+  const refineRefs=input.refs.filter(ref=>ref.enabled!==false).map(ref=>({...ref}));
+  const resultId=owner.edits.length?null:owner.base.resultId;
+  const prior=owner.runs.find(run=>run.stage&&run.cells[0]?.id===resultId);
+  const fromDraft=resultId&&drafts(owner).find(cell=>cell.id===resultId);
+  composingRefine=true;updateToolbar();
   try{
-    const editRegions=copy(refineRects);
-    const area=cropArea(editRegions,refinePreview.width,refinePreview.height);
-    const settings={scope:'directed',strength:'balanced',title:'',prompt:$('refine-prompt').value.trim(),editRegions,protectRegions:[]};
-    const baseName=drafts(owner).find(item=>item.id===finalId)?.name||cell.name;
-    const name=baseName+(refineRound>1?` · 精修第 ${refineRound} 轮`:' · 精修');
-    const run={id:id(),before:cell.result,created:now(),settings,area,refine:true,stage:true,refineRound,finalId,cols:1,cells:[{id:id(),name,variant:1,column:0,state:'draft'}]};
+    const cell=prior?.cells[0]||fromDraft||await captureDraft(owner);
+    if(!cell||project!==owner||owner.deletedAt||base!==fixed)return;
+    const finalId=prior?.finalId||cell.id,refineRound=(prior?.refineRound||0)+1;
+    const name=(drafts(owner).find(item=>item.id===finalId)?.name||cell.name)+' · '+(refineRound>1?'精修第 '+refineRound+' 轮':'精修');
+    const run={id:id(),before:cell.result,created:now(),settings,area,refine:true,stage:true,refineRound,refineRefs,finalId,cols:1,cells:[{id:id(),name,variant:1,column:0,state:'draft'}]};
     if(refineRound===1&&cell.replacementGuide)run.replacementGuide=cell.replacementGuide;
     owner.runs.unshift(run);
     try{await persist(owner)}catch(error){owner.runs=owner.runs.filter(item=>item!==run);throw error}
     refreshRuns(owner);
+    if(project===owner&&page==='canvas')jumpCanvasNav('canvas-gallery-section');
     await submit(owner,run);
-  }finally{composingRefine=false;drawRefineBoxes()}
+  }finally{composingRefine=false;updateToolbar()}
 });
 bind('delete-finished-image',()=>{
   if(!viewed?.run?.finalOnly)return;
@@ -1652,7 +1596,7 @@ function renderInspector(){
   }
   $('version-list').replaceChildren(...project.versions.map(v=>button(`${v.name} · ${new Date(v.date).toLocaleString()}`,async()=>{
     const parsed=await decoded(v.base.blob,v.base.kind);project.base=v.base;base=parsed;project.edits=copy(v.edits);project.settings=copy(v.settings||project.settings);
-    layerId=assetId=nativePath=null;undo=[];redo=[];await persist();await selectSource('base');zoomTo(null);changeCanvas();
+    layerId=assetId=nativePath=null;undo=[];redo=[];resetRefineSelection();setTool('select');await persist();await selectSource('base');zoomTo(null);changeCanvas();renderRefineGallery();
   })));
   layers.scrollTop=layersTop;
 }
@@ -1691,8 +1635,10 @@ function updateToolbar(){
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
   const layers=base?(leaves(base.doc?.children).length||1)+project.edits.filter(e=>!e.target).length:0;
   $('output-info').textContent=base?`${base.image.width} × ${base.image.height} px · ${layers} 个图层`:'先导入底板';
-  for(const control of ['save-version','finish-canvas','zoom-out','zoom-in','canvas-zoom','tool-pan','tool-select'])$(control).disabled=!base;
-  if(savingFinished)$('finish-canvas').disabled=true;
+  for(const control of ['save-version','zoom-out','zoom-in','canvas-zoom','tool-pan','tool-select','tool-refine-rect','tool-refine-lasso'])$(control).disabled=!base;
+  $('finish-canvas').disabled=!base||savingFinished||composingRefine;
+  $('refine-submit').disabled=!base||localModelOnly||savingFinished||composingRefine;
+  $('refine-submit').textContent=composingRefine?'正在提交…':'开始精修';
 }
 bind('save-version',async()=>{
   if(!base)return;
@@ -1754,12 +1700,18 @@ function updateHand(){
   viewport.classList.toggle('is-hand',tool==='pan'||spaceHeld);
   viewport.classList.toggle('is-grabbing',!!panDrag);
 }
+function usingRefineTool(){return tool==='refine-rect'||tool==='refine-lasso'}
 function setTool(next){
+  if(refineDrag){refineDrag=null;drawRefineBoxes()}
   tool=next;
-  for(const value of ['select','pan'])$('tool-'+value).setAttribute('aria-pressed',String(value===next));
-  updateHand();
+  for(const value of ['select','pan','refine-rect','refine-lasso'])$('tool-'+value).setAttribute('aria-pressed',String(value===next));
+  viewport.classList.toggle('is-refine',usingRefineTool());
+  drawSelection();updateHand();
 }
 bind('tool-select',()=>setTool('select'));bind('tool-pan',()=>setTool('pan'));
+for(const mode of ['refine-rect','refine-lasso'])bind('tool-'+mode,()=>{
+  setTool(mode);viewport.focus({preventScroll:true});
+});
 viewport.addEventListener('pointerdown',e=>{
   if(!base||(!(tool==='pan'||spaceHeld)&&e.button!==1)||(e.button!==0&&e.button!==1))return;
   e.preventDefault();e.stopPropagation();
@@ -1785,7 +1737,7 @@ async function redraw(){
   $('canvas-info').textContent=`${result.width} × ${result.height} px · 底板已锁定${project.edits.some(e=>e.target)?' · PSD 的部分复杂效果需在 Photoshop 复核':''}`;fitBoard();
 }
 function drawSelection(){
-  const e=selectedLayer(),box=$('selection-box');box.hidden=!base||!e;
+  const e=selectedLayer(),box=$('selection-box');box.hidden=!base||!e||usingRefineTool();
   if(e){Object.assign(box.style,{left:`${e.x/board.width*100}%`,top:`${e.y/board.height*100}%`,width:`${e.w/board.width*100}%`,height:`${e.h/board.height*100}%`,transform:`rotate(${e.angle}deg)`})}
 }
 function workspacePoint(e){
@@ -1836,6 +1788,13 @@ board.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-art-canvas'
 board.ondrop=guard(e=>{const key=e.dataTransfer.getData('application/x-art-canvas');if(key){e.preventDefault();return place(key,photoPoint(e,board))}});
 board.onpointerdown=e=>{
   if(e.button!==0||!base)return;
+  if(usingRefineTool()){
+    if(refineRects.length>=maxRefineRegions){$('refine-area-status').textContent='已达到 32 处，可先撤回或清除选区。';return}
+    viewport.focus({preventScroll:true});
+    const start=photoPoint(e,board);
+    refineDrag={id:e.pointerId,start,points:tool==='refine-lasso'?[start]:null};
+    board.setPointerCapture(e.pointerId);return;
+  }
   const p=workspacePoint(e);
   const hit=[...project.edits].reverse().find(o=>{
     if(o.hidden)return false;
@@ -1846,13 +1805,28 @@ board.onpointerdown=e=>{
   canvasDrag={id:hit.id,px:p.x,py:p.y,x:hit.x,y:hit.y,started:false};board.setPointerCapture(e.pointerId);
 };
 board.onpointermove=e=>{
+  if(refineDrag?.id===e.pointerId){
+    drawRefineBoxes(currentRefineShape(refineDrag,photoPoint(e,board)));return;
+  }
   if(!canvasDrag)return;
   const p=workspacePoint(e),d=canvasDrag,edit=project.edits.find(e=>e.id===d.id);if(!edit)return;
   if(!d.started&&p.x===d.px&&p.y===d.py)return;
   if(!d.started){saveUndo();d.started=true}
   edit.x=d.x+p.x-d.px;edit.y=Math.round(d.y+p.y-d.py);edit.x=Math.round(edit.x);drawSelection();queueRedraw();
 };
-board.onpointerup=board.onpointercancel=()=>{if(canvasDrag?.started)changeCanvas();canvasDrag=null};
+function endBoardPointer(e,commit){
+  if(refineDrag?.id===e.pointerId){
+    const drag=refineDrag;refineDrag=null;
+    if(commit){
+      const rect=currentRefineShape(drag,photoPoint(e,board));
+      if(rect.w>=4&&rect.h>=4&&(!rect.points||rect.points.length>=3))refineRects.push(rect);
+    }
+    drawRefineBoxes();return;
+  }
+  if(canvasDrag?.started)changeCanvas();canvasDrag=null;
+}
+board.onpointerup=e=>endBoardPointer(e,true);
+board.onpointercancel=board.onlostpointercapture=e=>endBoardPointer(e,false);
 let clipboard=null;
 document.addEventListener('keyup',e=>{if(e.code==='Space'){spaceHeld=false;updateHand()}});
 window.addEventListener('blur',()=>{spaceHeld=false;panDrag=null;updateHand()});
@@ -1862,8 +1836,10 @@ document.addEventListener('keydown',guard(e=>{
   if(e.code==='Space'&&!e.target.closest('button,summary')){e.preventDefault();spaceHeld=true;updateHand();return}
   if(!mod&&key==='v'){setTool('select');return}
   if(!mod&&key==='h'){setTool('pan');return}
+  if(base&&!mod&&!e.altKey&&(key==='r'||key==='l')){setTool(key==='r'?'refine-rect':'refine-lasso');return}
+  if(mod&&key==='z'&&usingRefineTool()&&!e.shiftKey){e.preventDefault();$('refine-undo').click();return}
   if(mod&&key==='z'){e.preventDefault();$(e.shiftKey?'redo':'undo').click();return}
-  if(key==='escape'){selectionMode=null;selectionDrag=null;drawSourceMarks();renderSources();pickLayer(null);return}
+  if(key==='escape'){if(usingRefineTool())setTool('select');selectionMode=null;selectionDrag=null;drawSourceMarks();renderSources();pickLayer(null);return}
   if(mod&&key==='c'&&edit){e.preventDefault();clipboard={edit:copy(edit),owner:project.id};return}
   if(mod&&key==='v'&&clipboard?.owner===project.id){e.preventDefault();duplicateLayer(clipboard.edit);return}
   if(mod&&key==='d'&&edit){e.preventDefault();duplicateLayer(edit);return}

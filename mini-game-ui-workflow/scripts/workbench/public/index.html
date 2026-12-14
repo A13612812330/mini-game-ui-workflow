@@ -45,10 +45,11 @@
 <section id="canvas" class="step canvas-step" hidden>
   <nav id="canvas-nav" class="workspace-nav" aria-label="画布流程导航">
     <button data-task-tone="0" aria-controls="composition-stage" aria-current="location">组合画布</button>
-    <button data-task-tone="1" aria-controls="refine-stage" title="先在组合画布点击完成" disabled>精修画布</button>
-    <button data-task-tone="2" aria-controls="canvas-gallery-section" title="先在组合画布点击完成" disabled>成品展示</button>
+    <button data-task-tone="1" aria-controls="refine-stage">精修设置</button>
+    <button data-task-tone="2" aria-controls="canvas-gallery-section" disabled>成品展示</button>
   </nav>
   <div id="composition-stage" class="canvas-layout canvas-stage" data-task-tone="0" aria-label="组合画布">
+    <div class="canvas-main">
     <article class="card editor">
       <header class="editor-bar">
         <div class="editor-tools button-row" aria-label="画布工具">
@@ -61,15 +62,44 @@
         </div>
       </header>
       <div class="editor-surface">
-        <div class="canvas-mode-tools" aria-label="画布操作模式"><button id="tool-select" aria-pressed="true" title="选择与编辑 (V)"><span aria-hidden="true">↖</span><span>选择</span></button><button id="tool-pan" aria-pressed="false" title="平移 (H)，或按住空格拖动"><span aria-hidden="true">✥</span><span>平移</span></button></div>
-        <div id="canvas-viewport" class="canvas-viewport"><div id="canvas-wrap"><canvas id="workspace" aria-label="组合画布"></canvas><div id="selection-box" hidden><button class="handle nw" data-resize="nw" aria-label="从左上角缩放"></button><button class="handle ne" data-resize="ne" aria-label="从右上角缩放"></button><button class="handle sw" data-resize="sw" aria-label="从左下角缩放"></button><button class="handle se" data-resize="se" aria-label="从右下角缩放"></button></div></div><div id="canvas-empty" class="canvas-empty"><strong>先导入一张底板</strong><button id="canvas-import-base">前往生图选择主图</button></div></div>
+        <div class="canvas-mode-tools" aria-label="画布操作模式">
+          <button id="tool-select" aria-pressed="true" title="选择与编辑 (V)"><span aria-hidden="true">↖</span><span>选择</span></button>
+          <button id="tool-pan" aria-pressed="false" title="平移 (H)，或按住空格拖动"><span aria-hidden="true">✥</span><span>平移</span></button>
+          <div class="canvas-repair-tools" role="group" aria-label="精修选区">
+            <button id="tool-refine-rect" aria-pressed="false" aria-label="矩形精修选区" title="精修矩形选区 (R)"><span aria-hidden="true">□</span><span>矩形</span></button>
+            <button id="tool-refine-lasso" aria-pressed="false" aria-label="套索精修选区" title="精修套索选区 (L)"><span aria-hidden="true">⌁</span><span>套索</span></button>
+          </div>
+        </div>
+        <div id="canvas-viewport" class="canvas-viewport" tabindex="0"><div id="canvas-wrap"><canvas id="workspace" aria-label="组合与精修画布"></canvas><div id="refine-marks" aria-hidden="true"></div><div id="selection-box" hidden><button class="handle nw" data-resize="nw" aria-label="从左上角缩放"></button><button class="handle ne" data-resize="ne" aria-label="从右上角缩放"></button><button class="handle sw" data-resize="sw" aria-label="从左下角缩放"></button><button class="handle se" data-resize="se" aria-label="从右下角缩放"></button></div></div><div id="canvas-empty" class="canvas-empty"><strong>先导入一张底板</strong><button id="canvas-import-base">前往生图选择主图</button></div></div>
       </div>
-      <footer class="canvas-meta"><span id="canvas-info"></span><span id="zoom-readout"></span><details class="shortcut-menu"><summary>快捷键</summary><p>V 选择 · H 平移 · 空格拖动<br>Ctrl / Cmd + 滚轮缩放<br>方向键 1px · Shift + 方向键 10px<br>Ctrl / Cmd + D 复制图层 · Delete 删除</p></details></footer>
+      <footer class="canvas-meta"><span id="canvas-info"></span><span id="zoom-readout"></span><details class="shortcut-menu"><summary>快捷键</summary><p>V 选择 · H 平移 · 空格拖动<br>R 矩形 · L 套索 · Ctrl / Cmd + Z 撤回精修选区<br>Ctrl / Cmd + 滚轮缩放<br>方向键 1px · Shift + 方向键 10px<br>Ctrl / Cmd + D 复制图层 · Delete 删除</p></details></footer>
     </article>
+      <section id="refine-stage" class="card refine-controls" aria-labelledby="refine-heading">
+        <header class="section-head refine-header"><h2 id="refine-heading">精修设置</h2><button id="refine-submit" class="primary" disabled>开始精修</button></header>
+        <div class="refine-fields">
+          <div class="refine-brief">
+            <label for="refine-prompt">精修提示词</label><textarea id="refine-prompt" rows="4" placeholder="例如：1 号选区清除旧卡框，沿用参考图 1 的木纹。"></textarea>
+            <div class="prompt-shortcuts refine-shortcuts-panel">
+              <div class="prompt-shortcuts-heading"><span>快捷修补</span><span id="refine-preset-count" class="meta" aria-live="polite" hidden></span></div>
+              <div id="refine-presets" class="button-row" role="group" aria-label="常用修补"></div>
+            </div>
+          </div>
+          <div class="refine-ref-panel">
+            <div class="section-head"><h3>精修参考图</h3><label class="button">添加参考图<input id="refine-reference-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label></div>
+            <div id="refine-references" class="generation-references"></div>
+            <p class="meta" id="refine-reference-summary"></p>
+          </div>
+        </div>
+        <div class="refine-selection-bar button-row">
+          <span id="refine-area-status" class="meta" role="status"></span>
+          <button id="refine-undo">撤回选区</button><button id="refine-clear">清除选区</button>
+        </div>
+      </section>
+    </div>
     <div class="canvas-side">
     <section id="outputs" class="card output-card" aria-labelledby="output-heading">
       <div class="section-head"><h2 id="output-heading">画布完成</h2><span class="meta" id="output-info"></span></div>
-      <div class="output-actions"><button id="finish-canvas" class="primary">完成，进入精修</button></div>
+      <div class="output-actions"><button id="finish-canvas">保存组合稿</button></div>
     </section>
     <article class="card tray" id="source-tray"><div class="tray-header"><button id="toggle-source" aria-controls="source-body" aria-expanded="false"><span id="source-chevron" aria-hidden="true">▸</span> 来源图与圈选</button><span id="source-summary" class="meta"></span></div>
       <div id="source-body" hidden>
@@ -110,37 +140,6 @@
     </aside>
     </div>
   </div>
-  <section id="refine-stage" class="canvas-stage" data-task-tone="1" hidden aria-labelledby="refine-heading">
-    <header class="page-head"><h2 id="refine-heading">精修画布</h2><select id="refine-draft" aria-label="选择组合稿"></select></header>
-    <div class="canvas-layout refine-layout">
-      <article class="card editor refine-image">
-        <header class="section-head"><h2 id="refine-input-name">主图</h2><span id="refine-size" class="meta"></span></header>
-        <div id="refine-viewport" tabindex="0" aria-label="精修选区预览">
-          <div id="refine-preview-wrap" class="refine-preview-wrap"><canvas id="refine-preview" aria-label="拖动框选瑕疵"></canvas><div id="refine-marks" aria-hidden="true"></div></div>
-        </div>
-      </article>
-      <aside class="card refine-controls">
-        <p id="refine-intro" class="meta"></p>
-        <label>补充提示词<textarea id="refine-prompt" rows="4"></textarea></label>
-        <div class="prompt-shortcuts refine-shortcuts-panel">
-          <div class="prompt-shortcuts-heading"><span>快捷修补</span><span id="refine-preset-count" class="meta" aria-live="polite" hidden></span></div>
-          <div id="refine-presets" class="button-row" role="group" aria-label="常用修补"></div>
-        </div>
-        <div class="refine-tools button-row" role="group" aria-label="选区工具">
-          <button id="refine-rect" aria-pressed="true" title="矩形 V">矩形</button>
-          <button id="refine-lasso" aria-pressed="false" title="套索 L">套索</button>
-          <button id="refine-pan" aria-pressed="false" title="平移 H 或空格拖动">平移</button>
-        </div>
-        <div class="refine-tools button-row">
-          <select id="refine-zoom" aria-label="选区预览缩放"><option value="1">适应预览</option><option value="2">2 倍</option><option value="4">4 倍</option></select>
-          <button id="refine-undo">撤回上一个框</button><button id="refine-clear">清除选区</button>
-        </div>
-        <p class="meta refine-shortcuts">V 矩形 · L 套索 · H 平移 · Ctrl / Cmd + Z 撤回选区</p>
-        <p id="refine-area-status" class="meta" role="status"></p>
-        <div class="button-row"><button id="refine-original">使用组合稿</button><button id="refine-submit" class="primary">开始精修</button></div>
-      </aside>
-    </div>
-  </section>
   <section id="canvas-gallery-section" class="canvas-stage" data-task-tone="2" hidden aria-labelledby="canvas-gallery-heading">
     <h2 id="canvas-gallery-heading" class="refine-gallery-title">成品展示</h2>
     <div id="refine-gallery" class="refine-gallery"></div>
