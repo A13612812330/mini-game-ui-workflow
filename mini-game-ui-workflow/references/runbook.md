@@ -3,7 +3,7 @@
 ## 本机准备
 
 - 画布使用 Node.js 22 或更新版本和近期的 Edge、Chrome 或 Firefox。无需运行 npm install，也不需要原工作台、4196 端口或任何 MCP。
-- 一键模型调用使用当前电脑已安装并已登录的 Codex CLI，账号需支持图片生成。工作台自动使用账号的默认模型。Windows 会先尝试本机 npm 安装位置，再找 `codex.exe`；macOS/Linux 查找 `codex`。可通过环境变量 `ART_WORKFLOW_CODEX` 指定本机可执行文件或 CLI JS 入口，`ART_WORKFLOW_MODEL` 可指定已有模型。
+- 一键模型调用使用当前电脑已安装并已登录的 Codex CLI，账号需支持图片生成。生图、精修、PSD 识别和复核固定使用 `gpt-6.1-sol`，不可用时停止并提示。此设置不指定底层图像工具版本。Windows 会先尝试本机 npm 安装位置，再找 `codex.exe`；macOS/Linux 查找 `codex`。可通过环境变量 `ART_WORKFLOW_CODEX` 指定本机可执行文件或 CLI JS 入口。`ART_WORKFLOW_MODEL` 不再生效。
 - 自动 PSD 解析需使用登录的 Codex CLI，并在 Python 环境中安装 [requirements-psd.txt](requirements-psd.txt) 中的包。按顺序使用 `ART_WORKFLOW_PYTHON` 指定的解释器、已激活的 `VIRTUAL_ENV`、本机配置 `~/.mini-game-ui-workflow/python-path`，最后回退到系统 Python。配置文件用 UTF-8 写一行解释器的绝对路径，适合系统 `python` 未绑定的机器。依赖只影响自动解析，画布与手动选区 PSD 可继续使用。
 
 以下命令中 `<技能目录>` 指本技能实际安装位置，`<项目目录>` 是这次工作的独立文件夹。给含空格或中文的路径加引号。
@@ -37,7 +37,7 @@ node "<项目目录>/ui-workbench/start.cjs"
 
 2. 用上面的搭建命令和 `start.cjs` 启动。工作台会载入清单的主图、参考、提示词、数量及已登记结果。浏览器里的任务支持共用或独立主图、各自的编号参考图和提示词，产出按 `A1、B1、A2、B2` 交错排列。
 
-3. 在「生图」页确认参考和区域。用任务卡上的「开始生图」单独生成该任务，或在右上角点「全部开始生图」提交当前项目的全部任务。结果区会显示已完成张数、当前变体、耗时与最近检查时间。失败时可展开查看错误，取消或重试时保留已完成的图。使用当前对话生图时，改走下面的同步路线，避免对同一轮重复生成：
+3. 在「生图」页确认参考和区域。用任务卡上的「开始生图」单独生成该任务，或在右上角点「全部开始生图」提交当前项目的全部任务。结果区会显示已完成张数、当前变体、耗时与最近检查时间。失败时可展开查看错误，取消或重试时保留已完成的图。已有外部图片时，可走下面的导入路线，避免对同一轮重复生成：
 
    ```text
    node "<技能目录>/scripts/workflow.cjs" plan --project-dir "<项目目录>"

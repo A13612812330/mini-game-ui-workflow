@@ -616,7 +616,8 @@ async function api(path,body,retry=true){
 async function connect(){
   if(modelStatus)return;
   const info=await(await api('connect',{})).json();
-  if(!info.loggedIn||!info.imageGeneration||info.modelAvailable===false)throw Error('本机 Codex 尚未启用可用的生图账号或模型');
+  if(info.loggedIn && !info.modelAvailable)throw Error('当前账号无法使用固定模型 '+info.selectedModel+'，请检查账号权限和 CLI 版本。');
+  if(!info.loggedIn||!info.imageGeneration)throw Error('本机 Codex 尚未启用可用的生图账号或模型');
   modelStatus=info;
 }
 const terminal=new Set(['completed','failed','cancelled','interrupted']);
